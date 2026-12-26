@@ -10,6 +10,7 @@
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <sys/prctl.h>
+#include <pulse/pulseaudio.h>
 #include <sys/stat.h>
 #include <poll.h>
 #include <fcntl.h>
@@ -97,6 +98,7 @@ struct bb_state {
     double ptr_x, ptr_y;
     uint32_t ptr_buttons;
     int last_hover_id;
+    int last_popup_hover_id;
     int popup_leave_pending;
     int bar_leave_pending;
 
@@ -120,9 +122,9 @@ struct bb_state {
     char niri_buf[4096];
     size_t niri_len;
     int audio_fd;
-    pid_t audio_pid;
-    char audio_buf[512];
-    size_t audio_len;
+    int audio_wr;
+    void *audio_ml;
+    void *audio_ctx;
     char font[160];
     char popup_font[160];
     double font_px;
@@ -321,6 +323,16 @@ static void emit_bar_hover(void) {
     }
 }
 
+static void emit_popup_hover(void) {
+    if (!S.popup_visible) return;
+    struct hit *h = find_hit(S.popup_hits, S.popup_nhits, S.ptr_x, S.ptr_y);
+    int id = h ? h->id : 0;
+    if (id != S.last_popup_hover_id) {
+        S.last_popup_hover_id = id;
+        emit(14, 1, id, (int)S.ptr_x, (int)S.ptr_y, 0);
+    }
+}
+
 static void pointer_enter(void *data, struct wl_pointer *p, uint32_t serial,
                           struct wl_surface *surf, wl_fixed_t sx, wl_fixed_t sy) {
     (void)data; (void)p; (void)serial;
@@ -331,7 +343,9 @@ static void pointer_enter(void *data, struct wl_pointer *p, uint32_t serial,
     if (surf == S.popup_surf) {
         S.popup_leave_pending = 0;
         S.bar_leave_pending = 0;
+        S.last_popup_hover_id = -1;
         emit(11, 1, 0, 0, 0, 0);
+        emit_popup_hover();
     }
     if (surf == S.bar_surf) { S.bar_leave_pending = 0; emit_bar_hover(); }
 }
@@ -345,6 +359,7 @@ static void pointer_leave(void *data, struct wl_pointer *p, uint32_t serial,
     }
     if (surf == S.popup_surf) {
         S.popup_leave_pending = 1;
+        S.last_popup_hover_id = -1;
     }
 }
 
@@ -367,6 +382,7 @@ static void pointer_motion(void *data, struct wl_pointer *p, uint32_t time,
     if (S.pointer_surface == S.popup_surf && (S.ptr_buttons & 0x110)) {
         emit(3, 1, 0, (int)S.ptr_x, (int)S.ptr_y, 0);
     }
+    if (S.pointer_surface == S.popup_surf) emit_popup_hover();
     if (S.pointer_surface == S.bar_surf) emit_bar_hover();
 }
 static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial,
@@ -499,26 +515,64 @@ static int create_bar(void) {
     return 1;
 }
 
+static void audio_sub_cb(pa_context *c, pa_subscription_event_type_t t, uint32_t idx, void *userdata) {
+    (void)c; (void)idx; (void)userdata;
+    unsigned fac = (unsigned)t & PA_SUBSCRIPTION_EVENT_FACILITY_MASK;
+    if (fac == PA_SUBSCRIPTION_EVENT_SERVER || fac == PA_SUBSCRIPTION_EVENT_SINK ||
+        fac == PA_SUBSCRIPTION_EVENT_SOURCE) {
+        if (S.audio_wr >= 0) {
+            char b = 1;
+            ssize_t r = write(S.audio_wr, &b, 1);
+            (void)r;
+        }
+    }
+}
+
+static void audio_state_cb(pa_context *c, void *userdata) {
+    (void)userdata;
+    pa_context_state_t state = pa_context_get_state(c);
+    if (state == PA_CONTEXT_READY) {
+        pa_context_set_subscribe_callback(c, audio_sub_cb, NULL);
+        pa_operation *op = pa_context_subscribe(c,
+            PA_SUBSCRIPTION_MASK_SERVER | PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SOURCE,
+            NULL, NULL);
+        if (op) pa_operation_unref(op);
+    }
+}
+
 static void audio_watch_init(void) {
     int pfd[2];
-    if (pipe2(pfd, O_CLOEXEC) != 0) return;
-    pid_t pid = fork();
-    if (pid == 0) {
-        prctl(PR_SET_PDEATHSIG, SIGKILL);
-        if (getppid() == 1) _exit(0);
-        dup2(pfd[1], STDOUT_FILENO);
-        close(pfd[0]);
-        close(pfd[1]);
-        execl("/usr/bin/pactl", "pactl", "subscribe", (char *)NULL);
-        execl("/bin/pactl", "pactl", "subscribe", (char *)NULL);
-        _exit(127);
+    if (pipe2(pfd, O_CLOEXEC | O_NONBLOCK) != 0) return;
+    pa_threaded_mainloop *ml = pa_threaded_mainloop_new();
+    if (!ml) { close(pfd[0]); close(pfd[1]); return; }
+    if (pa_threaded_mainloop_start(ml) != 0) {
+        pa_threaded_mainloop_free(ml);
+        close(pfd[0]); close(pfd[1]);
+        return;
     }
-    close(pfd[1]);
-    if (pid < 0) { close(pfd[0]); return; }
-    int flags = fcntl(pfd[0], F_GETFL, 0);
-    if (flags >= 0) fcntl(pfd[0], F_SETFL, flags | O_NONBLOCK);
+    pa_threaded_mainloop_lock(ml);
+    pa_context *ctx = pa_context_new(pa_threaded_mainloop_get_api(ml), "bloodbar");
+    if (!ctx) {
+        pa_threaded_mainloop_unlock(ml);
+        pa_threaded_mainloop_stop(ml);
+        pa_threaded_mainloop_free(ml);
+        close(pfd[0]); close(pfd[1]);
+        return;
+    }
+    pa_context_set_state_callback(ctx, audio_state_cb, NULL);
+    if (pa_context_connect(ctx, NULL, PA_CONTEXT_NOFLAGS, NULL) < 0) {
+        pa_context_unref(ctx);
+        pa_threaded_mainloop_unlock(ml);
+        pa_threaded_mainloop_stop(ml);
+        pa_threaded_mainloop_free(ml);
+        close(pfd[0]); close(pfd[1]);
+        return;
+    }
+    pa_threaded_mainloop_unlock(ml);
+    S.audio_ml = ml;
+    S.audio_ctx = ctx;
     S.audio_fd = pfd[0];
-    S.audio_pid = pid;
+    S.audio_wr = pfd[1];
 }
 
 static void niri_events_init(void) {
@@ -569,30 +623,14 @@ static void handle_niri_events(void) {
 
 static void handle_audio_watch(void) {
     if (S.audio_fd < 0) return;
-    char tmp[256];
-    int changed = 0;
+    char tmp[64];
+    int got = 0;
     for (;;) {
         ssize_t n = read(S.audio_fd, tmp, sizeof(tmp));
         if (n <= 0) break;
-        for (ssize_t i = 0; i < n; i++) {
-            if (S.audio_len + 1 < sizeof(S.audio_buf)) {
-                S.audio_buf[S.audio_len++] = tmp[i];
-            } else {
-                S.audio_len = 0;
-            }
-            if (tmp[i] == '\n') {
-                S.audio_buf[S.audio_len] = '\0';
-                if (strstr(S.audio_buf, "Event") &&
-                    (strstr(S.audio_buf, " on sink") ||
-                     strstr(S.audio_buf, " on source") ||
-                     strstr(S.audio_buf, " on server"))) {
-                    changed = 1;
-                }
-                S.audio_len = 0;
-            }
-        }
+        got = 1;
     }
-    if (changed) emit(13, 0, 0, 0, 0, 0);
+    if (got) emit(13, 0, 0, 0, 0, 0);
 }
 
 static int create_popup_shell(void) {
@@ -619,6 +657,7 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     memset(&S, 0, sizeof(S));
     S.niri_fd = -1;
     S.audio_fd = -1;
+    S.audio_wr = -1;
     S.cfg_pos = pos; S.cfg_size = size;
     S.mt = mt; S.ml = ml; S.mr = mr; S.mb = mb;
     S.exclusive = exclusive; S.layer_kind = layer;

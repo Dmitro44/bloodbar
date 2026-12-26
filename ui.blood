@@ -123,7 +123,7 @@ fn module_v_height(app: App, name: str) -> i32 needs { Wayland } {
     if name == "clock" { return clock_v_height(app) }
     if name == "system-expander" {
         let header_h = lh + pad * 2
-        let child_h = lh * 2 + pad * 2
+        let child_h = lh + 15 + pad * 2
         let total = child_h * 3
         return header_h + ((total * drawer_eased_for(app, 30).to_i32()) / 1000)
     }
@@ -137,7 +137,7 @@ fn module_v_height(app: App, name: str) -> i32 needs { Wayland } {
     }
     if name == "system" { return lh * 6 + pad * 2 }
     if name == "backlight" || name == "volume.sink" || name == "volume.source" || name == "battery" || name == "cpu" || name == "memory" || name == "temperature" {
-        return lh * 2 + pad * 2
+        return lh + 15 + pad * 2
     }
     0
 }
@@ -248,7 +248,7 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         let lh = line_h(app)
         let pad = cfg.padding
         let header_h = lh + pad * 2
-        let child_h = lh * 2 + pad * 2
+        let child_h = lh + 15 + pad * 2
         draw_text(x, y, w, header_h, "󰍹", cfg.font_size, cfg.fg, 1, false)
         let eased = drawer_eased_for(app, 30)
         if eased > 0 {
@@ -315,7 +315,7 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
     }
     // Two-line metric cell: value on top, icon below.
     let top = y + pad
-    let bot = y + pad + lh
+    let bot = y + pad + 15
     let col = module_color(app, name)
     if name == "backlight" {
         draw_text(x, top, w, lh, "${app.backlight}", cfg.font_size, col, 1, false)
@@ -521,8 +521,15 @@ fn hairline(cfg: Config) -> u32 {
     (cfg.muted & 0x00ffffffu32) | 0x55000000u32
 }
 
+fn hover_bg(app: App, id: i32, x: i32, y: i32, w: i32, h: i32) needs { Wayland } {
+    if app.popup_hover_id == id {
+        draw_rect(x, y, w, h, 0x14ffffff)
+    }
+}
+
 fn draw_toggle(app: App, pw: i32, row_y: i32, muted: bool, id: i32) needs { Wayland } {
     let cfg = app.cfg
+    hover_bg(app, id, pw - 104, row_y - 4, 92, 30)
     let cx = pw - 98
     let cy = row_y + 4
     let border = if muted { cfg.error } else { cfg.muted }
@@ -539,6 +546,7 @@ fn draw_toggle(app: App, pw: i32, row_y: i32, muted: bool, id: i32) needs { Wayl
 
 fn draw_slider_line(app: App, level: i32, x: i32, y: i32, w: i32, id: i32) needs { Wayland } {
     let cfg = app.cfg
+    hover_bg(app, id, x - 8, y - 18, w + 16, 40)
     draw_rect(x, y, w, 2, 0xff3a3a3a)
     let fw = (w * level) / 100
     draw_rect(x, y, fw, 2, cfg.accent)
@@ -551,7 +559,9 @@ fn draw_slider_line(app: App, level: i32, x: i32, y: i32, w: i32, id: i32) needs
 fn draw_popup_header(app: App, title: str, pw: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_text(16, 10, pw - 72, 26, title, 16, cfg.popup_fg, 0, true)
-    draw_text(pw - 36, 8, 28, 28, "×", 18, cfg.muted, 1, false)
+    hover_bg(app, 200, pw - 36, 8, 28, 28)
+    let xcol = if app.popup_hover_id == 200 { cfg.popup_fg } else { cfg.muted }
+    draw_text(pw - 36, 8, 28, 28, "×", 18, xcol, 1, false)
     hit(pw - 36, 8, 28, 28, 200)
     draw_rect(0, 44, pw, 1, hairline(cfg))
 }
@@ -560,6 +570,7 @@ fn draw_popup_audio(mut app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_popup_header(app, "Audio", pw)
     if !cfg.volume_click.is_empty() {
+        hover_bg(app, 205, pw - 126, 8, 90, 28)
         draw_text(pw - 118, 8, 76, 28, "Mixer", 12, cfg.accent, 2, false)
         hit(pw - 126, 8, 90, 28, 205)
     }
@@ -599,6 +610,7 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
     for i in 0..count {
         let w = app.wifi[i]
         let ry = y + i.to_i32() * 32
+        hover_bg(app, 210 + i.to_i32(), 8, ry + 1, pw - 16, 30)
         if i > 0 {
             draw_rect(16, ry, pw - 32, 1, hairline(cfg))
         }
@@ -633,6 +645,7 @@ fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
         }
     }
     let fy = ph - 36
+    hover_bg(app, 250, 8, fy + 1, pw - 16, 33)
     draw_rect(0, fy, pw, 1, hairline(cfg))
     let clr = if app.notifs.len() > 0 { cfg.accent } else { cfg.muted }
     draw_text(pw - 92, fy + 2, 76, 26, "Clear all", 12, clr, 2, false)
@@ -644,6 +657,7 @@ fn draw_popup_menu(app: App, pw: i32, ph: i32) needs { Wayland } {
     draw_popup_header(app, "Menu", pw)
     let mut_y: i32 = 44
     if Wayland.bb_tray_menu_depth() > 0 {
+        hover_bg(app, 499, 8, mut_y, pw - 16, 28)
         draw_text(16, mut_y, pw - 32, 28, "← Back", 13, cfg.muted, 0, false)
         hit(8, mut_y, pw - 16, 28, 499)
         mut_y += 28
@@ -656,6 +670,7 @@ fn draw_popup_menu(app: App, pw: i32, ph: i32) needs { Wayland } {
             mut_y += 9
         } else {
             let label = tray_menu_label(i)
+            if (k & 1) != 0 { hover_bg(app, 500 + i, 8, mut_y, pw - 16, 32) }
             let col = if (k & 1) != 0 { cfg.popup_fg } else { cfg.muted }
             let tw = pw - (if (k & 4) != 0 { 52 } else { 32 })
             draw_text(16, mut_y, tw, 32, trunc(label, 30), 14, col, 0, false)
@@ -714,6 +729,7 @@ pub fn close_popup_now(mut app: App) needs { Wayland } {
         app.popup_p = 0
         app.popup_target = 0
         app.popup_close_at = 0
+        app.popup_hover_id = 0
     }
 }
 
@@ -761,6 +777,7 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
     app.popup_close_at = 0
     app.popup_w = pw
     app.popup_h = ph
+    app.popup_hover_id = 0
     app.pclick_x = click_x
     app.pclick_y = click_y
     let ok = Wayland.bb_popup_show(pw, ph, app.cfg.gap, click_x, click_y)
@@ -823,6 +840,10 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
     let kind = e.kind
     let surf = e.surface
     let id = e.id
+    if kind == 14 {
+        app.popup_hover_id = e.id
+        return
+    }
     if kind == 12 {
         refresh_niri(mut app)
         return
@@ -981,6 +1002,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
                     close_popup(mut app)
                 } else {
                     app.tray_menu_rows = Wayland.bb_tray_menu_count()
+                    app.popup_hover_id = 0
                     sync_popup_size(mut app)
                 }
             } else if id >= 500 && id < 600 {
@@ -989,6 +1011,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
                     close_popup(mut app)
                 } else {
                     app.tray_menu_rows = Wayland.bb_tray_menu_count()
+                    app.popup_hover_id = 0
                     sync_popup_size(mut app)
                 }
             }
