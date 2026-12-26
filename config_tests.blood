@@ -104,6 +104,23 @@ click = "alacritty -e btop"
     assert cfg2.volume_click == "wpctl"
 }
 
+test "module scroll and popup flags parse" {
+    let text = """
+[volume.sink]
+scroll = true
+popup = false
+
+[backlight]
+scroll = true
+"""
+    let cfg = parse_config(text) ?? Config.default()
+    assert (cfg.mod_scrolls.lookup_str("volume.sink") ?? false)
+    assert !(cfg.mod_popups.lookup_str("volume.sink") ?? true)
+    assert (cfg.mod_scrolls.lookup_str("backlight") ?? false)
+    assert !(cfg.mod_scrolls.lookup_str("clock") ?? false)
+    assert (cfg.mod_popups.lookup_str("clock") ?? true)
+}
+
 test "tray show_passive option parses" {
     let cfg = parse_config("[tray]\nshow_passive = true\n") ?? Config.default()
     assert cfg.tray_show_passive
