@@ -52,7 +52,7 @@ test "parse_config defaults on missing sections and rejects bad TOML" {
     assert cfg.font == "JetBrainsMono Nerd Font Propo"
     let cfg_no_pad = parse_config("[style]\npadding = 0\n") ?? Config.default()
     assert cfg_no_pad.padding == 0
-    assert cfg.popup_font == "Montserrat"
+    assert cfg.popup_font == "sans-serif"
     assert cfg.right.len() == 8
     assert parse_config("not = [valid").is_none()
 }

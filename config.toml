@@ -15,7 +15,6 @@ accent = "#a6e3a1"
 muted = "#7f849c"
 error = "#f38ba8"
 font = "JetBrainsMono Nerd Font Propo"
-popup_font = "Montserrat"
 font_size = 16
 drawer_duration_ms = 350
 

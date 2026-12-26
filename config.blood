@@ -115,7 +115,7 @@ pub fn Config.default() -> Config {
         muted: 0xff7f849c
         error: 0xfff38ba8
         font: "JetBrainsMono Nerd Font Propo"
-        popup_font: "Montserrat"
+        popup_font: "sans-serif"
         font_size: 16
         clock_size: 18
         clock_gap: 12
@@ -352,7 +352,7 @@ pub fn parse_config(text: str) -> Option<Config> {
         muted: parse_color(str_or(style, "muted", "#7f849c"), base.muted)
         error: parse_color(str_or(style, "error", "#f38ba8"), base.error)
         font: str_or(style, "font", "JetBrainsMono Nerd Font Propo")
-        popup_font: str_or(style, "popup_font", "Montserrat")
+        popup_font: str_or(style, "popup_font", base.popup_font)
         font_size: int_or(style, "font_size", base.font_size)
         clock_size: int_or(style, "clock_size", base.clock_size)
         clock_gap: int_or(style, "clock_gap", base.clock_gap)
