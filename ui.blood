@@ -11,10 +11,14 @@ fn list_has(names: Vec<str>, name: str) -> bool {
     false
 }
 
-fn tray_expand_left(app: App) -> bool {
+fn module_expands_left(app: App, name: str) -> bool {
     if is_vertical(app.cfg) { return false }
-    if !list_has(app.cfg.right, "tray-expander") { return false }
-    !list_has(app.cfg.left, "tray-expander")
+    if !list_has(app.cfg.right, name) { return false }
+    !list_has(app.cfg.left, name)
+}
+
+fn tray_expand_left(app: App) -> bool {
+    module_expands_left(app, "tray-expander")
 }
 
 fn tray_arrow(app: App) -> str {
@@ -415,7 +419,7 @@ fn draw_ws_cell(app: App, ws_idx: u64, x: i32, y: i32, w: i32, h: i32) needs { W
 fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wayland } {
     let cfg = app.cfg
     let id = module_hit_id(name)
-    if id != 0 {
+    if id != 0 && name != "system-expander" {
         hit(x, y, w, h, id)
     }
     if name == "clock" || name == "date" {
@@ -445,6 +449,7 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         let h3 = module_v_height(app, "temperature")
         let total = h1 + h2 + h3
         draw_text(x, y, w, header_h, "󰍹", size, col, 1, false)
+        hit(x, y, w, header_h, 30)
         let eased = drawer_eased_for(app, 30)
         if eased > 0 {
             let cur_h = (total * eased.to_i32()) / 1000
@@ -454,6 +459,7 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
             draw_module_v(app, "memory", x, y + header_h + offset + h1, w, h2)
             draw_module_v(app, "temperature", x, y + header_h + offset + h1 + h2, w, h3)
             clip_end()
+            hit(x, y + header_h, w, cur_h, 32)
         }
         return
     }
@@ -552,7 +558,7 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
 fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wayland } {
     let cfg = app.cfg
     let id = module_hit_id(name)
-    if id != 0 {
+    if id != 0 && name != "system-expander" {
         hit(x, y, w, h, id)
     }
     if name == "system-expander" {
@@ -561,7 +567,10 @@ fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         let col = mod_color(cfg, name, cfg.fg)
         let (tw, _) = measure(size, false, "󰍹")
         let header_w = tw + pad * 2
-        draw_text(x, y, header_w, h, "󰍹", size, col, 1, false)
+        let expand_left = module_expands_left(app, "system-expander")
+        let hx = if expand_left { x + w - header_w } else { x }
+        draw_text(hx, y, header_w, h, "󰍹", size, col, 1, false)
+        hit(hx, y, header_w, h, 30)
         let eased = drawer_eased_for(app, 30)
         if eased > 0 {
             let cw1 = module_h_width(app, "cpu")
@@ -569,12 +578,24 @@ fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
             let cw3 = module_h_width(app, "temperature")
             let total = cw1 + cw2 + cw3
             let cur_w = (total * eased.to_i32()) / 1000
-            let offset = -((total * (1000 - eased.to_i32())) / 1000)
-            clip_begin(x + header_w, y, cur_w, h)
-            draw_module_h(app, "cpu", x + header_w + offset, y, cw1, h)
-            draw_module_h(app, "memory", x + header_w + offset + cw1, y, cw2, h)
-            draw_module_h(app, "temperature", x + header_w + offset + cw1 + cw2, y, cw3, h)
-            clip_end()
+            if expand_left {
+                let clip_x = hx - cur_w
+                clip_begin(clip_x, y, cur_w, h)
+                let start_x = hx - total
+                draw_module_h(app, "cpu", start_x, y, cw1, h)
+                draw_module_h(app, "memory", start_x + cw1, y, cw2, h)
+                draw_module_h(app, "temperature", start_x + cw1 + cw2, y, cw3, h)
+                clip_end()
+                hit(clip_x, y, cur_w, h, 32)
+            } else {
+                let offset = -((total * (1000 - eased.to_i32())) / 1000)
+                clip_begin(hx + header_w, y, cur_w, h)
+                draw_module_h(app, "cpu", hx + header_w + offset, y, cw1, h)
+                draw_module_h(app, "memory", hx + header_w + offset + cw1, y, cw2, h)
+                draw_module_h(app, "temperature", hx + header_w + offset + cw1 + cw2, y, cw3, h)
+                clip_end()
+                hit(hx + header_w, y, cur_w, h, 32)
+            }
         }
         return
     }
@@ -833,6 +854,13 @@ fn system_click_for(app: App) -> str {
     match app.cfg.mod_clicks.lookup_str("system-icon") {
         .Some(c) => c
         .None => app.cfg.system_click.clone()
+    }
+}
+
+fn system_expander_click_for(app: App) -> str {
+    match app.cfg.mod_clicks.lookup_str("system-expander") {
+        .Some(c) => c
+        .None => system_click_for(app)
     }
 }
 
@@ -1387,7 +1415,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
         // Bar events
         if kind == 7 {
             app.hover_id = id
-            let keep_id: i32 = if id == 30 { 30 } else if id == 31 || (id >= 400 && id < 420) { 31 } else { 0 }
+            let keep_id: i32 = if id == 30 || id == 32 { 30 } else if id == 31 || (id >= 400 && id < 420) { 31 } else { 0 }
             if keep_id != 0 {
                 if app.drawer_open_id != keep_id {
                     app.drawer_open_id = keep_id
@@ -1539,16 +1567,13 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             }
             return
         }
+        if id == 32 { return }
         if id == 30 {
-            match app.cfg.mod_clicks.lookup_str("system-expander") {
-                .Some(c) => {
-                    if !c.is_empty() {
-                        spawn(c)
-                    }
-                    return
-                }
-                .None => {}
+            let cmd = system_expander_click_for(app)
+            if !cmd.is_empty() {
+                spawn(cmd)
             }
+            return
         }
         if id == 12 {
             let cmd = system_click_for(app)
