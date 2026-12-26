@@ -1,155 +1,78 @@
 # bloodbar
 
-Лёгкий аналог waybar на языке **Blood** для Wayland (niri / wlr-layer-shell) с нативными всплывающими окнами быстрых настроек.
+Lightweight Wayland layer-shell bar for niri, written in [Blood](https://github.com/anomalyco/blood) with a small C host (Wayland + Cairo/Pango). Native popups, TOML config with hot reload, no GTK/Qt/Electron.
 
-Рендер и ввод сделаны на C (wayland-client + layer-shell + Cairo + Pango + wl_shm), логика, конфиг и модули — на Blood. Нет GTK/Qt/Electron/wgpu/Vulkan, поэтому потребление памяти заметно ниже, чем у waybar и Quickshell.
+## Build and run
 
-## Сборка и запуск
+Requirements:
 
-Требования:
-
-- Blood 0.0.23 (`export PATH="$HOME/.blood/bin:$PATH"`)
-- Clang, `wayland-client`, `cairo`, `pangocairo`, `pango`, `glib-2.0`, `gobject-2.0`, `harfbuzz`
-- Композитор с `zwlr_layer_shell_v1` (niri 26.04)
-- Утилиты для модулей: `wpctl` (PipeWire), `nmcli` (NetworkManager), `brightnessctl`, `niri`; `libudev` (яркость), `libdbus` (tray и встроенные уведомления), `libpulse` (аудио)
-- Шрифт `JetBrainsMono Nerd Font Propo`
+- [Blood](https://github.com/anomalyco/blood) 0.0.23 (`export PATH="$HOME/.blood/bin:$PATH"`)
+- Clang and dev packages: `wayland-client`, `cairo`, `pangocairo`, `pango`, `glib-2.0`, `gobject-2.0`, `harfbuzz`, `dbus-1`, `libpulse`, `libudev`
+- niri 26.04 or another compositor with `zwlr_layer_shell_v1`
+- CLI tools: `wpctl`, `nmcli`, `brightnessctl`, `curl`, `niri`
+- Fonts: `font` should be a Nerd Font family (default `JetBrainsMono Nerd Font Propo`) so bar icons render. `popup_font` can be any installed family with Regular/Bold (default `sans-serif`, resolved by fontconfig to the system sans font such as Noto Sans or Adwaita Sans)
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-cd /home/velebes/Projects/bloodbar
-blood pkg lock          # один раз: зависимость toml
-blood build --dev       # или blood build
+blood pkg lock
+blood build
 ./bloodbar
 ```
 
-Конфиг ищется так:
+Config lookup: `$BLOODBAR_CONFIG`, then `$XDG_CONFIG_HOME/bloodbar/config.toml` (or `~/.config/bloodbar/config.toml`), then `./config.toml`. The repository `config.toml` is an example, copy it to `~/.config/bloodbar/config.toml`. Only one layer-shell bar should reserve the same screen edge.
 
-1. `$BLOODBAR_CONFIG`, если задан;
-2. `$XDG_CONFIG_HOME/bloodbar/config.toml` (или `$HOME/.config/bloodbar/config.toml`), если файл существует;
-3. `./config.toml` в текущем каталоге;
-4. иначе используется путь `$HOME/.config/bloodbar/config.toml`.
+## Configuration
 
-Рабочий конфиг лежит в `~/.config/bloodbar/config.toml` (hot reload следит именно за ним); `config.toml` в репозитории — пример/шаблон для копирования:
+`config.toml` is watched with `inotify` and reloaded on save/overwrite (including atomic renames, with 1 s polling only if the watch cannot be set up). Invalid TOML keeps the previous config and logs a parse failure.
 
-```sh
-mkdir -p ~/.config/bloodbar
-cp config.toml ~/.config/bloodbar/config.toml
-```
+- `[bar]`: `position` (`left`/`right`/`top`/`bottom`), `size`, `margin_top/left/right/bottom`, `exclusive`, `layer` (`background`/`bottom`/`top`/`overlay`).
+- `[style]`: colors (`background`, `foreground`, `accent`, `muted`, `error`), `font`, `popup_font`, `font_size`, `clock_size`, `clock_line_gap`, `padding` (cell padding fallback, default `5`, set `0` to remove), `drawer_duration_ms`.
+- `[popup]`: global popup settings: `background`, `foreground`, `border`, `width`, `gap`, `duration_ms` (`0` disables animation), `scroll_step` (rows per wheel notch for scrollable lists, default `1`, clamped `0..16`, `0` disables scrolling). Legacy `[style] popup_*` keys still work as fallback.
+- `[modules]`: `left`, `center`, `right` lists. For vertical bars `left` is the top group, `center` the middle, `right` the bottom. For horizontal bars they are left/center/right.
+- `[module]` overrides for any module: `size`, `gap`, `line_gap`, `padding`, `color`. Dotted names work as `[volume.sink]` or `["volume.sink"]`.
+- Module actions: `click` (`[volume.sink]`, `[volume.source]`, `[system-icon]`, `[system-expander]`, empty string disables), `scroll = true` + `scroll_step` in percent for `volume.sink`, `volume.source`, `backlight`, and `popup = false` to disable a module popup.
+- `[module.popup]`: per-module popup overrides: `width`, `height` (`0` = auto), `rows`, `scroll_step`, `background`, `foreground`, `border`. Works for `network`, `notifications`, `volume.sink`, `volume.source`, `backlight`, `date`, `weather`, `tray-expander`. Audio uses the style of the opening volume module.
+- `[weather]`: `location` (city for Open-Meteo geocoding, empty = auto by IP via `ip-api.com`), `update_interval` in seconds (default `900`, `60..86400`). Data comes from Open-Meteo Forecast API (no key), fetched in the background with `curl`.
+- `[tray]`: `show_passive` (default `false`, alias `show_passive_items`).
+- `[actions]`: legacy fallbacks `volume_click`, `system_click` for module `click`.
 
-> Если waybar уже занимает тот же край экрана, его нужно временно остановить (`pkill waybar`) — иначе два layer-shell бара будут делить exclusive zone. В автозапуск niri bloodbar не прописан.
+## Modules
 
-## Конфигурация (TOML + hot reload)
-
-Пример — в [`config.toml`](config.toml). Секции:
-
-- `[bar]`: `position` (`left` / `right` / `top` / `bottom`), толщина `size`, отступы `margin_top/left/right/bottom`, `exclusive`, `layer` (`background` / `bottom` / `top` / `overlay`).
-- `[style]`: цвета в формате `#RRGGBB` или `#RRGGBBAA` (`background`, `foreground`, `accent`, `muted`, `error`), шрифты `font` (бар и Nerd-иконки) и `popup_font` (UI-шрифт попапов, по умолчанию `Montserrat`; можно указать любой установленный), `font_size`, `clock_size` и `clock_line_gap` (fallback размера/межстрочного шага для `clock`/`date`, -10..100, 0 = компактный базовый шаг), `padding` (глобальный fallback для ячеек, по умолчанию `5`), скорость анимации `drawer_duration_ms` (по умолчанию 350).
-- `[popup]`: глобальные настройки попапов — `background` (`#RRGGBB`/`#RRGGBBAA`), `foreground`, `border`, `width` (px, по умолчанию 320), `gap` (зазор до бара, по умолчанию 6), `duration_ms` (анимация выезда/заезда, по умолчанию 220; `0` отключает анимацию), `scroll_step` (сколько строк прокручивают списки `network`/`notifications` за один щелчок колеса; по умолчанию 1, зажимается в 0..16, `0` отключает прокрутку). Старые ключи `[style] popup_background` / `popup_foreground` / `popup_border` / `popup_width` / `popup_gap` / `popup_duration_ms` по-прежнему поддерживаются как fallback, но `[popup]` имеет приоритет.
-- `[modules]`: списки `left`, `center`, `right`. Для вертикального бара `left` — верхняя группа, `center` — середина, `right` — нижняя группа. Для горизонтального — левая/центральная/правая.
-- `[имя_модуля]` — необязательные переопределения для любого модуля (`[clock]`, `[cpu]`, `[network]`, `[volume.sink]`, `[tray-expander]` и т.д.): `size` (размер шрифта px; для `tray-expander` — размер иконки), `gap` (внутренний зазор: у двухстрочных метрик — между числом и иконкой, у `tray-expander` — доп. шаг ячейки), `line_gap` (доп. межстрочный зазор, `-10..100`), `padding` (внутренние поля ячейки; по умолчанию берётся `style.padding`, т.е. `5`; можно поставить `0`, чтобы убрать), `color` (`#RRGGBB`/`#RRGGBBAA`, переопределяет цвет модуля). Для имён с точкой работает и `[volume.sink]`, и `["volume.sink"]`. Пример — секции `[clock]` и `[date]` в `config.toml`; изменения подхватываются hot reload.
-- Попап-поверхность имеет namespace `bloodbar-popup` (бар — `bloodbar`), поэтому niri-правило blur должно матчить бар точно: `match namespace="^bloodbar$"` (или `^(waybar|bloodbar)$`). Попап запрашивает blur через `ext-background-effect-v1` и каждый кадр задаёт blur-регион ровно по видимому прямоугольнику контента (он едет вместе с попапом при slide-анимации, не оставляя размытой подложки в прозрачной части поверхности). Фон попапа в примере — полупрозрачный `#212121b3` (70%, стекло с заметным blur; чем меньше альфа, тем сильнее видно размытие); для полностью непрозрачного попапа поставь `popup_background = "#212121"`.
-- `click` внутри `[имя_модуля]`: команда левого клика для модулей с действиями — `[volume.sink]`, `[volume.source]` (`pavucontrol` по умолчанию, также кнопка Mixer в аудио-попапе), `[system-icon]` (`alacritty -e btop` по умолчанию) и отдельно `[system-expander]` (по умолчанию клика нет). Пустая строка отключает действие; переопределяет `[actions]`.
-- `scroll = true` внутри `[имя_модуля]`: колесо мыши над иконкой — громкость для `volume.sink`/`volume.source` и яркость для `backlight` (по умолчанию `false`; без поля прокрутка не меняет значение). `scroll_step` — шаг прокрутки в процентах (по умолчанию 5, зажимается в 1..100; например `scroll_step = 1` — шаг 1%).
-- `popup = false` внутри `[имя_модуля]`: отключает попап модуля (hover/клик) для `network`, `volume.sink`, `volume.source`, `notifications`, `backlight`, календарь `date` и DBusMenu для `tray-expander` (по умолчанию `true`; клик-действие `click` у volume продолжает работать).
-- `[имя.popup]` — необязательные переопределения попапа конкретного модуля (`[notifications.popup]`, `[network.popup]`, `[volume.sink.popup]`, `[volume.source.popup]`, `[backlight.popup]`, `[date.popup]`, `[weather.popup]`, `[tray-expander.popup]`; для аудио попап берёт стиль того модуля, с которого открыт). Поля: `width` (px, по умолчанию `[popup] width`), `height` (`0` = авто; фиксированная высота в px), `rows` (число видимых строк списка: `notifications` по умолчанию 6, `network` — 9; 1..32), `scroll_step` (строк за щелчок колеса, переопределяет глобальный `[popup] scroll_step` для этого попапа), `background`, `foreground`, `border` (`#RRGGBB`/`#RRGGBBAA`).
-- `[weather]`: `location` — город для геокодинга Open-Meteo (например `"Minsk"`); пустая строка — автоопределение по IP (`ip-api.com`). `update_interval` — период обновления в секундах (по умолчанию 900, зажимается в 60..86400). Данные погоды — Open-Meteo Forecast API (без API-ключа): текущая температура/ощущаемая/влажность/ветер/давление/вероятность осадков и прогноз на 5 дней; запросы идут в фоне через `curl`, UI не блокируется. Стили модуля (`padding`, `size`, `color` и т.д.) задаются в той же таблице `[weather]`, попап — в `[weather.popup]`.
-- `[tray]`: `show_passive = false` по умолчанию (как waybar — passive SNI-элементы, например Spotify без активного статуса, скрыты); `show_passive = true` показывает все иконки трея. Также принимается алиас `show_passive_items`.
-- `[actions]`: fallback-команды левого клика (запускаются через `/bin/sh -c`; пустая строка отключает): `volume_click` (по умолчанию `pavucontrol`) и `system_click` (по умолчанию `alacritty -e btop`). Предпочтительно задавать `click` в таблице модуля (`[volume.sink]`, `[volume.source]`, `[system-icon]`) — он переопределяет `[actions]`.
-
-Обновления состояния приходят по событиям: niri `EventStream` (раскладка, воркспейсы) и `pactl subscribe` (громкость/мьют) читаются в poll-цикле C-хоста; смена раскладки и mute микрофона отражаются в баре за доли кадра (~<30 мс) без задержки. Если event-stream недоступен, остаются редкие fallback-опросы (niri раз в 2 с, wpctl раз в 5 с). Локальные изменения из бара (слайдер/мьют) применяются оптимистично и не дёргаются от ответного события.
-
-Hot reload: `config.toml` опрашивается каждые ~200 мс (даже во время анимаций). При изменении стиль/размеры/позиция/модули применяются без перезапуска; открытый попап и состояние сохраняются, если не меняется геометрия бара/ширина попапа. При ошибке парсинга в stderr пишется `config parse failed; keeping previous config`, продолжает работать предыдущий конфиг. Изменение файла подхватывается целиком (стили живут в том же TOML, отдельного CSS нет).
-
-### Поддерживаемые модули
-
-| Модуль | Что показывает / делает |
+| Module | Behavior |
 |---|---|
-| `workspaces` | Воркспейсы niri через IPC (`$NIRI_SOCKET`), сортировка по `idx`, клик — `FocusWorkspace`, при наведении — полупрозрачная подсветка |
-| `clock` | Время; вертикально `HH`, `MM`, горизонтально `HH:MM` |
-| `date` | Дата; вертикально `dd`, `mm`, горизонтально `dd.mm`; цвет по умолчанию `accent`, настраивается отдельно `[date]`. При наведении — попап-календарь текущего месяца: сетка Пн–Вс, сегодня выделено заливкой `accent`, выходные — `accent`-текстом, стрелки `‹`/`›` листают месяцы, высота окна подстраивается под число недель (4–6) без пустых строк; клик фиксирует попап (отключается `[date] popup = false`, стиль — `[date.popup]`) |
-| `weather` | Погода из Open-Meteo: иконка + температура в баре; при наведении — попап с городом, текущей температурой/ощущаемой, состоянием, влажностью, ветром (м/с), вероятностью осадков, давлением, восходом/закатом и прогнозом на 5 дней (мин/макс, иконки, осадки). Локация — `[weather] location = "Minsk"` или авто по IP при пустой строке; обновление в фоне (`update_interval`, по умолчанию 900 с); отключается `[weather] popup = false`, стиль — `[weather.popup]` |
-| `tray-expander` | Свёрнутый значок `󰅃` (в вертикальном баре); при наведении плавно выезжают иконки `StatusNotifierItem` (tray) из сессии DBus (до 8, 20 px). В горизонтальном баре шеврон стоит перед иконками и указывает сторону: в `right`-блоке — `󰅁`, стрелка уезжает влево вместе с раскрытием иконок; в `left`-блоке — `󰅂`, иконки выезжают вправо. Левый клик — `Activate` (если метод есть, например Telegram открывает окно), иначе открывается нативное меню DBusMenu; правый клик — меню DBusMenu (в заголовке название приложения из SNI `Title`/`Id`, подменю и «← Back» поддерживаются); меню отключается `[tray-expander] popup = false` |
-| `network` | Иконка Wi-Fi/Ethernet/off через `nmcli`; hover/клик — попап Wi-Fi фиксированной высоты на 9 строк с прокруткой колесом (парсится до 64 сетей), отключается `[network] popup = false` |
-| `system-expander` | Свёрнутый значок `󰍹`; при наведении плавно выезжают `cpu`, `memory`, `temperature` (350 мс, ease, как drawer в waybar); в горизонтальном `right`-блоке заголовок остаётся на месте, а дочерние иконки выезжают влево. Левый клик по заголовку запускает `[system-expander] click`, иначе `[system-icon] click` / `system_click`; клик по дочерним иконкам ничего не запускает |
-| `system` / `cpu` / `memory` / `temperature` | Всегда видимые метрики (`/proc/stat`, `/proc/meminfo`, `/sys/class/thermal`) |
-| `system-icon` | Иконка терминала; клик запускает `alacritty -e btop` |
-| `backlight` | Яркость из `/sys/class/backlight/*`; изменения от аппаратных кнопок приходят сразу по udev-событиям (monitor как в waybar, fallback — опрос); hover/клик — попап яркости со слайдером (0..100%, отключается `popup = false`); при `[backlight] scroll = true` колесо мыши меняет через `brightnessctl` (±`scroll_step`%, по умолчанию 5%) |
-| `volume.sink` / `volume.source` | Громкость/мьют через `wpctl`; hover — аудио-попап (центрируется между иконками звука и микрофона, отключается `popup = false`); левый клик — `click` из `[volume.sink]`/`[volume.source]` (по умолчанию `pavucontrol`); правый клик — mute; при `scroll = true` колесо мыши меняет громкость на `scroll_step`% (по умолчанию 5%) |
-| `battery` | Заряд/статус из `/sys/class/power_supply/BAT*` |
-| `language` | Раскладка niri (`US`/`RU`), клик переключает следующую |
-| `notifications` | Колокольчик; hover/клик — встроенный `org.freedesktop.Notifications` daemon (если имя свободно) или универсальный монитор стандартных `Notify`-вызовов при любом другом daemon'е (mako/dunst/swaync/...); окно 6 строк со скроллом, у каждой записи свой `×`, `Clear all`; отключается `[notifications] popup = false` |
+| `workspaces` | niri workspaces via IPC (`$NIRI_SOCKET`), click focuses workspace |
+| `clock` | Time, vertical `HH`/`MM`, horizontal `HH:MM` |
+| `date` | Date, hover opens month calendar with weekday grid, accent weekends/today, month arrows and height fit to week count, `[date] popup = false` disables |
+| `weather` | Open-Meteo icon + temperature, hover popup with current conditions, feels-like, humidity, wind (m/s), rain chance, pressure, sunrise/sunset and 5-day forecast |
+| `tray-expander` | Hover drawer with StatusNotifierItem icons (up to 8). Horizontal arrow sits before icons and moves with the drawer. Click activates item or opens DBusMenu (submenus, Back), menu header shows SNI app `Title`/`Id` |
+| `network` | Wi-Fi/Ethernet/off via `nmcli`, hover/click opens fixed 9-row Wi-Fi popup with scroll, refresh action and click-to-connect |
+| `system-expander` | Hover drawer with `cpu`, `memory`, `temperature`. Horizontal right-block keeps header fixed and expands children left. Header click runs `[system-expander] click` (fallback `[system-icon] click`/`system_click`), child icons ignore click |
+| `system` / `cpu` / `memory` / `temperature` | Always-visible metrics from `/proc` and `/sys/class/thermal` |
+| `system-icon` | Terminal icon, click runs `[system-icon] click` (default `alacritty -e btop`) |
+| `backlight` | Brightness from `/sys/class/backlight/*` with udev updates, hover/click opens slider popup, optional wheel control via `scroll = true` |
+| `volume.sink` / `volume.source` | Volume/mute via `wpctl`, hover opens audio popup, click runs `click` (default `pavucontrol`), right click toggles mute, optional `scroll_step` wheel control |
+| `battery` | Charge/status from `/sys/class/power_supply/BAT*` |
+| `language` | niri keyboard layout (`US`/`RU`), click switches next layout |
+| `notifications` | Bell, universal `org.freedesktop.Notifications` daemon if name is free, otherwise session-bus monitor for standard `Notify` calls (works with mako/dunst/swaync/etc.). Persistent list in `~/.local/state/bloodbar/notifications.bin`, per-item `×`, `Clear all`, scrollable rows |
 
-В вертикальном баре текст и иконка/единица метрики рисуются на отдельных строках (например `57` и `󰕾`, `50` и `°C`), знаки `%` в вертикальном режиме не рисуются, чтобы бар оставался узким (38 px). В горизонтальном баре значения и иконки идут в одну строку со знаком `%`.
+Vertical bars render two-line metric cells (value above icon), horizontal bars render value and icon inline. Popup surface namespace is `bloodbar-popup` (bar is `bloodbar`), popups request blur via `ext-background-effect-v1` over the visible content rect. Hover/click opens popups, leaving popup/bar closes them after a short grace period. Clicking a tray icon closes an open tray menu first.
 
-### Попапы
+## Project layout
 
-- Оформление попапов — минималистичный вариант **Hairline**: плоская панель, 1px разделители, тонкие слайдеры 2px с акцентом `accent`, квадратные чекбоксы для mute, текстовые действия `Mixer`/`×`/`Clear all`, без залитых плашек. Текст попапов рисуется шрифтом `popup_font` (по умолчанию `Montserrat`), бар остаётся на Nerd Font.
-- **Audio**: слайдеры Output (sink) и Mic (source), переключатели Mute/Unmuted, текстовая кнопка `Mixer` (`[volume.sink] click`; если пусто — скрыта). Клик и перетаскивание по слайдеру вызывают `wpctl set-volume`, mute — `wpctl set-mute`. Правый клик по модулю на баре тоже переключает mute.
-- **Wi-Fi** (`network`): статус подключения и список сетей `nmcli device wifi list` (парсится до 64), окно фиксированной высоты ровно на 9 строк — попап не меняет размер при обновлении/рескане списка. Если сетей больше 9, список прокручивается колесом мыши, справа тонкий индикатор прокрутки. В шапке есть иконка обновления (круговая стрелка, как reload в браузере) — запускает `nmcli device wifi rescan` и перечитывает список. Активная сеть подсвечена. Клик по сети запускает `nmcli device wifi connect <ssid>` (для сетей с сохранённым профилем/открытых; ввод пароля в попапе пока не реализован).
-- **Brightness** (`backlight`): заголовок `Brightness`, текущее значение в процентах и тонкий слайдер; клик/перетаскивание по слайдеру вызывают `brightnessctl set <pct>%`, значение на баре и в попапе обновляется сразу (оптимистично). Колесо на иконке бара при `scroll = true` меняет яркость на `scroll_step`%.
-- **Notifications** (`notifications`): если имя `org.freedesktop.Notifications` свободно, bloodbar сам поднимает стандартный D-Bus сервис (`Notify`, `CloseNotification`, `GetCapabilities`, `GetServerInformation`, сигналы `NotificationClosed`/`ActionInvoked`). Если имя занято любым другим daemon'ом (mako, dunst, swaync и т.п.), bloodbar подписывается на session bus через `org.freedesktop.DBus.Monitoring.BecomeMonitor` и перехватывает стандартные вызовы `org.freedesktop.Notifications.Notify` (плюс ответы с id) — mako-специфичных методов и `makoctl` нет, подойдёт любой notification daemon. Все увиденные уведомления складываются в одну ленту и сохраняются в `~/.local/state/bloodbar/notifications.bin`, не исчезая при истечении/очистке истории внешнего демона или перезапуске бара. У каждой записи есть `×`: она скрывает только её и отправляет стандартный `CloseNotification` (если уведомление ещё активно), `Clear all` очищает ленту и рассылает `CloseNotification` для активных. В попапе видно до 6 строк, остальное прокручивается колесом (справа индикатор); новые уведомления подхватываются сразу.
+- `main.blood`: event loop, timers, hot reload, animations
+- `config.blood`, `config_tests.blood`: config parsing and tests
+- `modules.blood`, `modules_tests.blood`: data collection/parsers and tests
+- `ui.blood`, `wayland.blood`: layout, drawing, input, FFI bindings
+- `c/bar.c`: Wayland layer-shell, SHM, Cairo/Pango, pointer events
+- `c/tray.c`: StatusNotifierWatcher/Host, SNI icons, DBusMenu
+- `c/notif.c`: built-in notification daemon and session-bus monitor
 
-Поведение:
+## Known limitations
 
-- Попап открывается **при наведении** на модуль (network / volume.sink / volume.source / notifications / backlight) и по клику (кнопки открытия: network / notifications / volume, если `[volume.sink] click`/`[volume.source] click` пуст; backlight); повторный клик закрепляет/закрывает; клик по фону бара, крестик, уход мыши на другой нетриггерный модуль или за пределы попапа закрывают его (уход с бара/попапа имеет короткую задержку 120–150 мс, чтобы не было мерцания на границе). Переход на другой триггер переключает попап. Визуальный зазор `popup_gap` между баром и попапом остаётся, но входит в прозрачную input-полосу поверхности попапа, поэтому курсор в зазоре не закрывает попап и служит мостом при переходе с бара в попап.
-- Появление и скрытие попапа анимируются: слой-поверхность попапа остаётся финального размера и позиции (создаётся раньше бара и лежит под ним), а содержимое попапа целиком сдвигается внутри этой поверхности на свою ширину/высоту + gap: при открытии выезжает из стороны бара за `popup_duration_ms` с ease-out, при закрытии полностью заезжает обратно и только потом скрывается. Это важно для niri: если двигать саму layer-surface за пределы usable area рядом с баром, композитор сужает её и интерфейс «сжимается»; при сдвиге контента внутри фиксированной поверхности ширина/высота и layout не меняются, лишнее просто обрезается границей поверхности. Размер попапа подстраивается под загруженные данные (сети, уведомления).
-- Позиция относительно бара: слева бар → попап справа от бара; справа → слева; сверху → снизу; снизу → сверху. Учитываются `popup_gap`, ширина/высота попапа и размер экрана (прижатие к краям/центрирование по клику).
-- Отдельного окна вне layer-shell нет: попап — это второй слой `zwlr_layer_surface_v1` на том же слое.
-
-## Структура проекта
-
-```
-main.blood          цикл событий, hot reload, таймеры, анимации
-config.blood        Config, парсинг TOML, цвета
-modules.blood       сбор данных модулей (niri, wpctl, nmcli, sysfs/procfs, встроенные уведомления)
-ui.blood            layout бара, отрисовка модулей/попапов, обработка ввода
-wayland.blood       FFI-обёртки над C-хостом (extern service Wayland)
-config_tests.blood  тесты парсера конфига
-modules_tests.blood тесты парсеров модулей
-c/bar.c             Wayland layer-shell + Cairo/Pango + wl_shm + pointer
-c/tray.c            StatusNotifierWatcher/Host, иконки SNI (IconPixmap/PNG), клики tray
-c/notif.c           встроенный org.freedesktop.Notifications daemon (DBus)
-c/wlr-layer-shell-* сгенерированные wayland-scanner протоколы layer-shell
-c/xdg_stub.c        заглушка xdg_popup_interface для линковки
-config.toml         пример конфига под текущие модули waybar
-```
-
-Поток данных: Blood раз в кадр/по событию обновляет модель и вызывает `bb_begin_*` → `bb_rect` / `bb_text` / `bb_hit` / `bb_clip` → `bb_end`. C-хост владеет Wayland-соединением, шареной памятью, Pango-раскладкой, pointer-событиями и очередью событий (`click`, `right-click`, `drag`, `scroll`, `hover`, `leave`, configure). Измерения текста кешируются в C, Pango-layout переиспользуется на кадр.
-
-## Производительность (измерено в этом окружении)
-
-- RSS запущенного бара: **~28–32 МБ** (Cairo/Pango/fontconfig + libdbus + небольшой C/Blood рантайм) плюс helper-процесс `pactl subscribe` ~7 МБ. Суммарно ~36 МБ.
-- Для сравнения: waybar в той же сессии — **~71 МБ** RSS (и больше при активных виджетах); Quickshell обычно существенно тяжелее.
-- Idle CPU: **~0.3–0.6%** (нет перерисовки в простое; кадры только по событиям/таймерам).
-- Анимация drawer/popup: 60 fps (16 мс), рендер кадра занимает единицы миллисекунд.
-
-## Проверено вручную
-
-- `blood check`, `blood lint` (0 findings), `blood test` (8 тестов).
-- Запуск в niri 26.04: вертикальный бар слева на весь экран, exclusive zone, клики/скролл, hover.
-- Горизонтальные бары top/bottom (скриншоты, layout).
-- Sliding-попапы: audio (слайдер меняет `wpctl` громкость 0.68 → 0.61, значение сразу в баре), Wi-Fi список, история уведомлений; позиционирование слева/справа и выездная анимация (реальный pointer через `wlr-virtual-pointer`).
-- Уход курсора из попапа плавно закрывает его (проверено: bar→popup остаётся, popup→window закрывается, popup→bar-триггер остаётся).
-- Ресайз попапа под загруженные данные: проверено на попапе уведомлений (5 строк истории → 1 активное уведомление, высота и позиция пересчитываются).
-- Прокрутка уведомлений колесом мыши (видимое окно 6 строк + индикатор) — проверена на 8 уведомлениях.
-- Анимация закрытия попапа и настройка `popup_duration_ms`: проверено с 1000 мс — контент выезжает из стороны бара и полностью заезжает обратно, ширина поверхности всё время остаётся 320 px (без сжатия layout), после завершения слой скрывается.
-- Hover-drawer `system-expander` и `tray-expander`: выезд/закрытие за `drawer_duration_ms` (350 мс), клиппинг, плавность; при раскрытии часы сдвигаются и не перекрываются.
-- Tray: `StatusNotifierWatcher` поднимается самим баром; отображаются иконки Telegram (IconPixmap) и nm-applet (PNG из темы); меню nm-applet (DBusMenu) открывается по клику, подменю «Available networks» и возврат назад работают.
-- Клики: воркспейсы, язык (переключает раскладку и обновляет US/RU), слайдеры/мьют, `[volume.sink] click`/`[volume.source] click` (проверено запуском команды по клику), колёсико яркости и громкости при `scroll = true`, отключение попапов через `popup = false`.
-- Мгновенные внешние обновления: смена раскладки через `niri msg action switch-layout` и mute микрофона через `wpctl` видны на скриншоте уже через 150 мс (включая задержку `grim`).
-- Hot reload: смена цвета применяется без перезапуска; битый TOML не ломает бар.
-- RSS/CPU замерены через `/proc/<pid>/status` и `ps`.
-
-## Что пока не реализовано / ограничения
-
-- **Tray**: иконки, `Activate` и меню `DBusMenu` (включая вложенные подменю и «← Back») реализованы в стиле Hairline-попапа; клик по пункту отправляет `Event("clicked")`. `mpris`/медиаплеер, `custom/update`, произвольные `exec`-модули — в следующих шагах.
-- **Погода**: используется только Open-Meteo (без ключа); fallback на MET Norway из duxshell не реализован. Автолокация — по IP через `ip-api.com` (http), город — через Open-Meteo Geocoding. Только метрические единицы (°C, м/с, hPa); без почасового прогноза и интерактивной карты.
-- Группы из waybar (`group/*`, кроме встроенного `system-expander`) не конфигурируются в TOML; список дочерних модулей drawer фиксирован (`cpu`, `memory`, `temperature`).
-- Нет клавиатурного ввода в попапах (Escape не закрывает, поле пароля Wi-Fi не вводится), нет закрытия попапа по клику вне layer-shell поверхностей/по клику в другое приложение (закрытие: крестик, клик по фону бара, уход наведения на нетриггерный модуль бара, уход мыши из попапа, переключение триггера).
-- Обновления аудио/раскладки событийные; при отсутствии `pactl`/`NIRI_SOCKET` работают fallback-опросы раз в 5 с / 2 с (смена отобразится с этой задержкой).
-- Несколько выходов: размер экрана берётся из последнего `wl_output` с mode/scale; бар создаётся без привязки к конкретному output (композитор выбирает сам), позиционирование попапа считает один логический экран. Дробный scale не тестировался.
-- Настройка стилей только через TOML (CSS waybar не парсится); закруглённых углов/теней нет по дизайну (как в текущем waybar style.css). Настраиваются `click` для `volume.sink`/`volume.source`/`system-icon`, `scroll` для `volume.sink`/`volume.source`/`backlight` и `popup` для `network`/`volume.*`/`notifications`/`backlight`/`tray-expander`; остальные действия встроены.
-- Смена размера попапа (после загрузки списка сетей/уведомлений) происходит без отдельной анимации высоты — поверхность пересоздаётся сразу нужного размера.
-- Встроенный notification daemon не показывает on-screen тосты; если `org.freedesktop.Notifications` занят другим daemon'ом (mako/dunst/swaync), bloodbar универсально перехватывает стандартные `Notify`-вызовы через session-bus monitor и хранит свою ленту (внешний daemon продолжает показывать свои тосты). Уже существовавшая до запуска bloodbar история внешнего демона не импортируется (стандартный D-Bus не умеет её отдавать) — в bloodbar попадает всё, что пришло после запуска, плюс ранее сохранённый `notifications.bin`.
-- Wi-Fi подключение к новой WPA-сети без сохранённого профиля может не сработать (нет ввода пароля/агента).
-- Нет авто-start в niri (по условию задачи); для постоянного использования добавить запуск `bloodbar` в конфиг niri или systemd user unit вручную.
+- No keyboard input in popups (no Wi-Fi password entry, Escape does not close).
+- External notification daemon history from before bloodbar started is not imported, only notifications seen after start (plus saved `notifications.bin`) are shown.
+- Weather uses Open-Meteo only (no MET Norway fallback), metric units only, no hourly forecast or location map, auto-location uses `ip-api.com`.
+- Tray menus support DBusMenu/Back, no MPRIS media widget or arbitrary `exec` modules.
+- Multi-monitor positioning uses one logical screen size, fractional scaling is untested.
+- No rounded corners/shadows by design, styles live in TOML only.
+- No autostart is installed, launch `bloodbar` from niri or a systemd user unit.
