@@ -956,6 +956,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
                     if n.id > maxid { maxid = n.id }
                 }
                 if maxid > app.notif_cleared_id { app.notif_cleared_id = maxid }
+                Wayland.bb_notif_cleared_save(app.notif_cleared_id)
                 app.notifs = Vec.new()
                 spawn("makoctl dismiss --all >/dev/null 2>&1")
                 sync_popup_size(mut app)

@@ -528,7 +528,9 @@ priv fn parse_notifs(json: str) -> Vec<NotifInfo> {
             .Some(p) => p
             .None => break
         }
-        let (idn, _) = digits_at(json, idpos + 5)
+        let dstart = idpos + 5
+        while dstart < json.len() && (json.byte(dstart) == ' ' || json.byte(dstart) == '\n' || json.byte(dstart) == '\t' || json.byte(dstart) == '\r') { dstart += 1 }
+        let (idn, _) = digits_at(json, dstart)
         let ssum = match find_from_opt(json, "\"summary\":", idpos) {
             .Some(p) => p
             .None => break

@@ -46,6 +46,8 @@ pub extern service Wayland {
     fn bb_tray_count() -> i32 = "bb_tray_count";
     fn bb_tray_draw(idx: i32, x: i32, y: i32, size: i32) -> i32 = "bb_tray_draw";
     fn bb_tray_activate(idx: i32, right: i32) = "bb_tray_activate";
+    fn bb_notif_cleared_load() -> i64 = "bb_notif_cleared_load";
+    fn bb_notif_cleared_save(id: i64) = "bb_notif_cleared_save";
 }
 
 pub fn set_font(font: str) needs { Wayland } {

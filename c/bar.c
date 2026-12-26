@@ -140,6 +140,32 @@ int bb_tray_count(void);
 int bb_tray_icon(int idx, int x, int y, int size, void *cr);
 void bb_tray_click(int idx, int right);
 
+static void notif_state_path(char *out, size_t cap) {
+    const char *rt = getenv("XDG_RUNTIME_DIR");
+    if (rt && *rt) snprintf(out, cap, "%s/bloodbar-notif-cleared", rt);
+    else snprintf(out, cap, "/tmp/bloodbar-notif-cleared-%d", (int)getuid());
+}
+
+long long bb_notif_cleared_load(void) {
+    char path[512];
+    notif_state_path(path, sizeof(path));
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    long long v = 0;
+    if (fscanf(f, "%lld", &v) != 1) v = 0;
+    fclose(f);
+    return v > 0 ? v : 0;
+}
+
+void bb_notif_cleared_save(long long id) {
+    char path[512];
+    notif_state_path(path, sizeof(path));
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    fprintf(f, "%lld\n", id);
+    fclose(f);
+}
+
 int bb_tray_draw(int idx, int x, int y, int size) {
     if (!S.cr) return 0;
     return bb_tray_icon(idx, x, y, size, S.cr);

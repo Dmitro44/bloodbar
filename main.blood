@@ -31,6 +31,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
     set_font(cfg0.font)
     set_popup_font(cfg0.popup_font)
     let app = App.new(cfg0, text0)
+    app.notif_cleared_id = Wayland.bb_notif_cleared_load()
     draw_bar(mut app)
     refresh_all_on_start(mut app)
 
