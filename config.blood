@@ -1,5 +1,18 @@
 namespace bloodbar
 
+@derive(Copy)
+pub struct ModuleStyle {
+    pub size: i32
+    pub gap: i32
+    pub line_gap: i32
+    pub padding: i32
+    pub color: u32
+}
+
+pub fn ModuleStyle.default() -> ModuleStyle {
+    ModuleStyle { size: 0, gap: -9999, line_gap: -9999, padding: -9999, color: 0 }
+}
+
 pub struct Config {
     pub pos: i32
     pub size: i32
@@ -35,6 +48,7 @@ pub struct Config {
     pub left: Vec<str>
     pub center: Vec<str>
     pub right: Vec<str>
+    pub mod_styles: Map<str, ModuleStyle>
 }
 
 pub fn Config.default() -> Config {
@@ -74,6 +88,7 @@ pub fn Config.default() -> Config {
         left
         center
         right
+        mod_styles: Map.new()
     }
 }
 
@@ -169,6 +184,24 @@ priv fn layer_code(s: str) -> i32 {
     if s == "background" { 0 } else if s == "bottom" { 1 } else if s == "overlay" { 3 } else { 2 }
 }
 
+priv fn module_table(root: toml.Value, name: str) -> Option<toml.Value> {
+    match root.get_table(name) {
+        .Some(t) => return .Some(t)
+        .None => {}
+    }
+    let parts = name.split(".")
+    if parts.len() < 2 { return .None }
+    let cur = root.clone()
+    for part in parts {
+        let next = match cur.get_table(part) {
+            .Some(t) => t
+            .None => return .None
+        }
+        cur = next
+    }
+    .Some(cur)
+}
+
 pub fn parse_config(text: str) -> Option<Config> {
     let doc = try { toml.parse(text)? } catch { toml.Error { .. } => return .None }
     let bar = table_or(doc, "bar")
@@ -176,6 +209,24 @@ pub fn parse_config(text: str) -> Option<Config> {
     let modules = table_or(doc, "modules")
     let actions = table_or(doc, "actions")
     let base = Config.default()
+    let styles: Map<str, ModuleStyle> = Map.new()
+    let known: Vec<str> = [
+        "workspaces", "clock", "network", "system-expander", "tray-expander",
+        "system", "cpu", "memory", "temperature", "system-icon", "backlight",
+        "volume.sink", "volume.source", "battery", "language", "notifications"
+    ]
+    for name in known {
+        if module_table(doc, name) is .Some(t) {
+            let st = ModuleStyle {
+                size: int_or(t, "size", 0)
+                gap: int_or(t, "gap", -9999)
+                line_gap: int_or(t, "line_gap", -9999)
+                padding: int_or(t, "padding", -9999)
+                color: parse_color(str_or(t, "color", ""), 0)
+            }
+            styles.insert(name.clone(), st)
+        }
+    }
     let cfg = Config {
         pos: position_code(str_or(bar, "position", "left"))
         size: int_or(bar, "size", base.size)
@@ -209,6 +260,7 @@ pub fn parse_config(text: str) -> Option<Config> {
         left: list_or(modules, "left", base.left)
         center: list_or(modules, "center", base.center)
         right: list_or(modules, "right", base.right)
+        mod_styles: styles
     }
     .Some(cfg)
 }

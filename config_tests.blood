@@ -54,6 +54,34 @@ test "parse_config defaults on missing sections and rejects bad TOML" {
     assert parse_config("not = [valid").is_none()
 }
 
+test "per-module tables override style fields" {
+    let text = """
+[clock]
+size = 20
+gap = 7
+line_gap = -2
+
+[cpu]
+gap = 4
+padding = 3
+color = "#ff0000"
+
+[volume.sink]
+size = 15
+"""
+    let cfg = parse_config(text) ?? Config.default()
+    let clk = cfg.mod_styles.lookup_str("clock") ?? ModuleStyle.default()
+    assert clk.size == 20
+    assert clk.gap == 7
+    assert clk.line_gap == -2
+    let cpu = cfg.mod_styles.lookup_str("cpu") ?? ModuleStyle.default()
+    assert cpu.gap == 4
+    assert cpu.padding == 3
+    assert cpu.color == 0xffff0000
+    let vs = cfg.mod_styles.lookup_str("volume.sink") ?? ModuleStyle.default()
+    assert vs.size == 15
+}
+
 test "position and layer codes cover all variants" {
     let text = """
 [bar]

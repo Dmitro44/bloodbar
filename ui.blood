@@ -27,14 +27,80 @@ fn sh_quote(s: str) -> str {
     out.into_str_lossy()
 }
 
+fn style_of(cfg: Config, name: str) -> ModuleStyle {
+    match cfg.mod_styles.lookup_str(name) {
+        .Some(s) => s
+        .None => ModuleStyle.default()
+    }
+}
+
+fn mod_size(cfg: Config, name: str, def: i32) -> i32 {
+    let s = style_of(cfg, name)
+    if s.size > 0 { s.size } else { def }
+}
+
+fn mod_pad(cfg: Config, name: str) -> i32 {
+    let s = style_of(cfg, name)
+    if s.padding != -9999 {
+        if s.padding < 0 { 0 } else if s.padding > 64 { 64 } else { s.padding }
+    } else {
+        cfg.padding
+    }
+}
+
+fn mod_gap(cfg: Config, name: str, def: i32) -> i32 {
+    let s = style_of(cfg, name)
+    if s.gap != -9999 { s.gap } else { def }
+}
+
+fn mod_line_gap(cfg: Config, name: str, def: i32) -> i32 {
+    let s = style_of(cfg, name)
+    let v = if s.line_gap != -9999 { s.line_gap } else { def }
+    if v < -10 { -10 } else if v > 100 { 100 } else { v }
+}
+
+fn mod_color(cfg: Config, name: str, def: u32) -> u32 {
+    let s = style_of(cfg, name)
+    if s.color != 0 { s.color } else { def }
+}
+
+fn mod_line_h(app: App, name: str) -> i32 needs { Wayland } {
+    let (_, th) = measure(mod_size(app.cfg, name, app.cfg.font_size), false, "0")
+    th
+}
+
+fn metric_step(app: App, name: str) -> i32 needs { Wayland } {
+    let st = mod_line_h(app, name) - 3 + mod_gap(app.cfg, name, 0)
+    if st < 6 { 6 } else if st > 120 { 120 } else { st }
+}
+
+fn tray_icon_px(app: App) -> i32 {
+    let s = style_of(app.cfg, "tray-expander")
+    if s.size > 0 {
+        if s.size < 8 { 8 } else if s.size > 32 { 32 } else { s.size }
+    } else {
+        20
+    }
+}
+
+fn tray_cell_px(app: App) -> i32 {
+    let icon = tray_icon_px(app)
+    let base = icon + 8 + mod_gap(app.cfg, "tray-expander", 0)
+    if base < icon + 2 { icon + 2 } else { base }
+}
+
 fn ws_cell_w(app: App) -> i32 needs { Wayland } {
-    let (tw, _) = measure(app.cfg.font_size, false, "8")
-    if tw + 16 < 26 { 26 } else { tw + 16 }
+    let size = mod_size(app.cfg, "workspaces", app.cfg.font_size)
+    let (tw, _) = measure(size, false, "8")
+    let pad = mod_pad(app.cfg, "workspaces")
+    let w = tw + pad * 2 + 4
+    if w < 26 { 26 } else { w }
 }
 
 fn ws_cell_h(app: App) -> i32 needs { Wayland } {
-    let (_, th) = measure(app.cfg.font_size, false, "8")
-    th + 8
+    let size = mod_size(app.cfg, "workspaces", app.cfg.font_size)
+    let (_, th) = measure(size, false, "8")
+    th + mod_pad(app.cfg, "workspaces") + 2
 }
 
 fn line_h(app: App) -> i32 needs { Wayland } {
@@ -42,22 +108,27 @@ fn line_h(app: App) -> i32 needs { Wayland } {
     th
 }
 
+fn clock_size(app: App) -> i32 {
+    mod_size(app.cfg, "clock", app.cfg.clock_size)
+}
+
 fn clock_line_h(app: App) -> i32 needs { Wayland } {
-    let (_, th) = measure(app.cfg.clock_size, false, "00")
+    let (_, th) = measure(clock_size(app), false, "00")
     th
 }
 
 fn clock_gap(app: App) -> i32 {
-    if app.cfg.clock_gap < 0 { 0 } else { app.cfg.clock_gap }
+    let g = mod_gap(app.cfg, "clock", app.cfg.clock_gap)
+    if g < 0 { 0 } else if g > 200 { 200 } else { g }
 }
 
 fn clock_line_gap(app: App) -> i32 {
-    let v = app.cfg.clock_line_gap
-    if v < -10 { -10 } else if v > 100 { 100 } else { v }
+    mod_line_gap(app.cfg, "clock", app.cfg.clock_line_gap)
 }
 
 fn clock_v_height(app: App) -> i32 needs { Wayland } {
-    clock_line_h(app) * 4 + clock_line_gap(app) * 3 + clock_gap(app) + 14
+    let pad = mod_pad(app.cfg, "clock")
+    clock_line_h(app) * 4 + clock_line_gap(app) * 3 + clock_gap(app) + pad * 2 + 2
 }
 
 fn ease_u64(p: u64) -> u64 {
@@ -76,9 +147,6 @@ fn tray_shown() -> i32 needs { Wayland } {
     let n = Wayland.bb_tray_count()
     if n > 8 { 8 } else { n }
 }
-
-fn tray_icon_px() -> i32 { 20 }
-fn tray_cell_px() -> i32 { 28 }
 
 fn headless_children() -> Vec<str> {
     let v: Vec<str> = ["cpu", "memory", "temperature"]
@@ -126,49 +194,58 @@ fn module_text_h(app: App, name: str) -> str needs { Wayland } {
 }
 
 fn module_v_height(app: App, name: str) -> i32 needs { Wayland } {
-    let lh = line_h(app)
-    let pad = app.cfg.padding
+    let cfg = app.cfg
     if name == "workspaces" { return ws_cell_h(app) }
     if name == "clock" { return clock_v_height(app) }
     if name == "system-expander" {
+        let lh = mod_line_h(app, "system-expander")
+        let pad = mod_pad(cfg, "system-expander")
         let header_h = lh + pad * 2
-        let child_h = lh + 19 + pad
-        let total = child_h * 3
+        let total = module_v_height(app, "cpu") + module_v_height(app, "memory") + module_v_height(app, "temperature")
         return header_h + ((total * drawer_eased_for(app, 30).to_i32()) / 1000)
     }
     if name == "tray-expander" {
+        let lh = mod_line_h(app, "tray-expander")
+        let pad = mod_pad(cfg, "tray-expander")
         let header_h = lh + pad * 2
-        let total = tray_shown() * tray_cell_px()
+        let total = tray_shown() * tray_cell_px(app)
         return header_h + ((total * drawer_eased_for(app, 31).to_i32()) / 1000)
     }
     if name == "network" || name == "language" || name == "notifications" || name == "system-icon" {
-        return lh + pad * 2
+        return mod_line_h(app, name) + mod_pad(cfg, name) * 2
     }
-    if name == "system" { return lh * 6 + pad * 2 }
+    if name == "system" {
+        let lh = mod_line_h(app, "system")
+        let lg = mod_line_gap(cfg, "system", 0)
+        return lh * 6 + lg * 5 + mod_pad(cfg, "system") * 2
+    }
     if name == "backlight" || name == "volume.sink" || name == "volume.source" || name == "battery" || name == "cpu" || name == "memory" || name == "temperature" {
-        return lh + 19 + pad
+        return mod_line_h(app, name) + metric_step(app, name) + mod_pad(cfg, name)
     }
     0
 }
 
 fn module_h_width(app: App, name: str) -> i32 needs { Wayland } {
-    let pad = app.cfg.padding
+    let cfg = app.cfg
+    let pad = mod_pad(cfg, name)
     if name == "workspaces" { return ws_cell_w(app) }
     if name == "system-expander" {
-        let (tw, _) = measure(app.cfg.font_size, false, "󰍹")
+        let size = mod_size(cfg, name, cfg.font_size)
+        let (tw, _) = measure(size, false, "󰍹")
         let header_w = tw + pad * 2
         let child_w = module_h_width(app, "cpu") + module_h_width(app, "memory") + module_h_width(app, "temperature")
         return header_w + ((child_w * drawer_eased_for(app, 30).to_i32()) / 1000)
     }
     if name == "tray-expander" {
-        let (tw, _) = measure(app.cfg.font_size, false, "󰅃")
+        let size = mod_size(cfg, name, cfg.font_size)
+        let (tw, _) = measure(size, false, "󰅃")
         let header_w = tw + pad * 2
-        let total = tray_shown() * tray_cell_px()
+        let total = tray_shown() * tray_cell_px(app)
         return header_w + ((total * drawer_eased_for(app, 31).to_i32()) / 1000)
     }
     let text = module_text_h(app, name)
     if text.is_empty() { return 0 }
-    let size = if name == "clock" { app.cfg.clock_size } else { app.cfg.font_size }
+    let size = if name == "clock" { clock_size(app) } else { mod_size(cfg, name, cfg.font_size) }
     let (tw, _) = measure(size, false, text)
     tw + pad * 2
 }
@@ -199,13 +276,14 @@ fn group_h_width(app: App, names: Vec<str>) -> i32 needs { Wayland } {
 
 fn module_color(app: App, name: str) -> u32 {
     let cfg = app.cfg
+    let s = style_of(cfg, name)
+    if s.color != 0 { return s.color }
     if name == "network" && app.net_kind == 0 { return cfg.error }
     if name == "volume.sink" && app.sink_muted { return cfg.muted }
     if name == "volume.source" && app.src_muted { return cfg.muted }
     if name == "temperature" && app.temp >= 80 { return cfg.error }
     if name == "battery" && app.battery <= 15 && app.battery_status != "Charging" { return cfg.error }
     if name == "battery" && (app.battery_status == "Charging" || app.battery_status == "Full") { return cfg.accent }
-    if name == "system-expander" || name == "tray-expander" { return cfg.fg }
     cfg.fg
 }
 
@@ -225,12 +303,14 @@ fn module_hit_id(name: str) -> i32 {
 
 fn draw_ws_cell(app: App, ws_idx: u64, x: i32, y: i32, w: i32, h: i32) needs { Wayland } {
     let ws = app.ws[ws_idx]
+    let cfg = app.cfg
     if app.hover_id == 100 + ws.idx {
         draw_rect(x, y, w, h, 0x26ffffff)
     }
-    let color = if ws.urgent { app.cfg.error } else if ws.focused { app.cfg.accent } else { app.cfg.fg }
+    let base = mod_color(cfg, "workspaces", cfg.fg)
+    let color = if ws.urgent { cfg.error } else if ws.focused { cfg.accent } else { base }
     let label = "${ws.idx}"
-    draw_text(x, y, w, h, label, app.cfg.font_size, color, 1, ws.focused)
+    draw_text(x, y, w, h, label, mod_size(cfg, "workspaces", cfg.font_size), color, 1, ws.focused)
     hit(x, y, w, h, 100 + ws.idx)
 }
 
@@ -244,56 +324,67 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         let lh = clock_line_h(app)
         let gap = clock_gap(app)
         let lgap = clock_line_gap(app)
-        let mut_y = y + 7
-        draw_text(x, mut_y, w, lh, app.clock_h, cfg.clock_size, cfg.fg, 1, false)
+        let pad = mod_pad(cfg, "clock")
+        let size = clock_size(app)
+        let st = style_of(cfg, "clock")
+        let ctime = if st.color != 0 { st.color } else { cfg.fg }
+        let cdate = if st.color != 0 { st.color } else { cfg.accent }
+        let mut_y = y + pad + 1
+        draw_text(x, mut_y, w, lh, app.clock_h, size, ctime, 1, false)
         mut_y += lh + lgap
-        draw_text(x, mut_y, w, lh, app.clock_m, cfg.clock_size, cfg.fg, 1, false)
+        draw_text(x, mut_y, w, lh, app.clock_m, size, ctime, 1, false)
         mut_y += lh + lgap + gap
-        draw_text(x, mut_y, w, lh, app.clock_d, cfg.clock_size, cfg.accent, 1, false)
+        draw_text(x, mut_y, w, lh, app.clock_d, size, cdate, 1, false)
         mut_y += lh + lgap
-        draw_text(x, mut_y, w, lh, app.clock_mo, cfg.clock_size, cfg.accent, 1, false)
+        draw_text(x, mut_y, w, lh, app.clock_mo, size, cdate, 1, false)
         return
     }
     if name == "workspaces" { return }
     if name == "system-expander" {
-        let lh = line_h(app)
-        let pad = cfg.padding
+        let lh = mod_line_h(app, name)
+        let pad = mod_pad(cfg, name)
+        let size = mod_size(cfg, name, cfg.font_size)
+        let col = mod_color(cfg, name, cfg.fg)
         let header_h = lh + pad * 2
-        let child_h = lh + 19 + pad
-        draw_text(x, y, w, header_h, "󰍹", cfg.font_size, cfg.fg, 1, false)
+        let h1 = module_v_height(app, "cpu")
+        let h2 = module_v_height(app, "memory")
+        let h3 = module_v_height(app, "temperature")
+        let total = h1 + h2 + h3
+        draw_text(x, y, w, header_h, "󰍹", size, col, 1, false)
         let eased = drawer_eased_for(app, 30)
         if eased > 0 {
-            let total = child_h * 3
             let cur_h = (total * eased.to_i32()) / 1000
             let offset = -((total * (1000 - eased.to_i32())) / 1000)
             clip_begin(x, y + header_h, w, cur_h)
-            draw_module_v(app, "cpu", x, y + header_h + offset, w, child_h)
-            draw_module_v(app, "memory", x, y + header_h + offset + child_h, w, child_h)
-            draw_module_v(app, "temperature", x, y + header_h + offset + child_h * 2, w, child_h)
+            draw_module_v(app, "cpu", x, y + header_h + offset, w, h1)
+            draw_module_v(app, "memory", x, y + header_h + offset + h1, w, h2)
+            draw_module_v(app, "temperature", x, y + header_h + offset + h1 + h2, w, h3)
             clip_end()
         }
         return
     }
     if name == "tray-expander" {
-        let lh = line_h(app)
-        let pad = cfg.padding
+        let lh = mod_line_h(app, name)
+        let pad = mod_pad(cfg, name)
+        let size = mod_size(cfg, name, cfg.font_size)
+        let col = mod_color(cfg, name, cfg.fg)
         let header_h = lh + pad * 2
-        draw_text(x, y, w, header_h, "󰅃", cfg.font_size, cfg.fg, 1, false)
+        draw_text(x, y, w, header_h, "󰅃", size, col, 1, false)
         let eased = drawer_eased_for(app, 31)
         if eased > 0 {
             let n = tray_shown()
-            let cell = tray_cell_px()
+            let cell = tray_cell_px(app)
             let total = n * cell
             let cur_h = (total * eased.to_i32()) / 1000
             let offset = -((total * (1000 - eased.to_i32())) / 1000)
             clip_begin(x, y + header_h, w, cur_h)
-            let icon_px = tray_icon_px()
+            let icon_px = tray_icon_px(app)
             for i in 0..n {
                 let cell_y = y + header_h + offset + i * cell
                 let ix = x + (w - icon_px) / 2
                 let iy = cell_y + (cell - icon_px) / 2
                 if Wayland.bb_tray_draw(i, ix, iy, icon_px) == 0 {
-                    draw_text(x, cell_y, w, cell, "•", cfg.font_size, cfg.muted, 1, false)
+                    draw_text(x, cell_y, w, cell, "•", size, cfg.muted, 1, false)
                 }
                 hit(x, cell_y, w, cell, 400 + i)
             }
@@ -304,53 +395,60 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         return
     }
     if name == "network" || name == "language" || name == "notifications" || name == "system-icon" {
-        draw_text(x, y, w, h, module_text_h(app, name), cfg.font_size, module_color(app, name), 1, false)
+        let size = mod_size(cfg, name, cfg.font_size)
+        draw_text(x, y, w, h, module_text_h(app, name), size, module_color(app, name), 1, false)
         return
     }
-    let lh = line_h(app)
-    let pad = cfg.padding
     if name == "system" {
+        let lh = mod_line_h(app, name)
+        let pad = mod_pad(cfg, name)
+        let lg = mod_line_gap(cfg, name, 0)
+        let size = mod_size(cfg, name, cfg.font_size)
+        let col = mod_color(cfg, name, cfg.fg)
+        let step = lh + lg
         let mut_y = y + pad
-        draw_text(x, mut_y, w, lh, "${app.cpu}%", cfg.font_size, cfg.fg, 1, false)
-        mut_y += lh
-        draw_text(x, mut_y, w, lh, "󰍛", cfg.font_size, cfg.fg, 1, false)
-        mut_y += lh
-        draw_text(x, mut_y, w, lh, "${app.mem}%", cfg.font_size, cfg.fg, 1, false)
-        mut_y += lh
-        draw_text(x, mut_y, w, lh, "󰾆", cfg.font_size, cfg.fg, 1, false)
-        mut_y += lh
-        draw_text(x, mut_y, w, lh, "${app.temp}", cfg.font_size, if app.temp >= 80 { cfg.error } else { cfg.fg }, 1, false)
-        mut_y += lh
-        draw_text(x, mut_y, w, lh, "℃", cfg.font_size, if app.temp >= 80 { cfg.error } else { cfg.fg }, 1, false)
+        draw_text(x, mut_y, w, lh, "${app.cpu}%", size, col, 1, false)
+        mut_y += step
+        draw_text(x, mut_y, w, lh, "󰍛", size, col, 1, false)
+        mut_y += step
+        draw_text(x, mut_y, w, lh, "${app.mem}%", size, col, 1, false)
+        mut_y += step
+        draw_text(x, mut_y, w, lh, "󰾆", size, col, 1, false)
+        mut_y += step
+        draw_text(x, mut_y, w, lh, "${app.temp}", size, col, 1, false)
+        mut_y += step
+        draw_text(x, mut_y, w, lh, "℃", size, if app.temp >= 80 { cfg.error } else { col }, 1, false)
         return
     }
-    // Two-line metric cell: value on top, icon below.
+    let lh = mod_line_h(app, name)
+    let pad = mod_pad(cfg, name)
+    let size = mod_size(cfg, name, cfg.font_size)
     let top = y + pad / 2
-    let bot = top + 19
+    let bot = top + metric_step(app, name)
     let col = module_color(app, name)
     if name == "backlight" {
-        draw_text(x, top, w, lh, "${app.backlight}", cfg.font_size, col, 1, false)
-        draw_text(x, bot, w, lh, "󱩎", cfg.font_size, col, 1, false)
+        draw_text(x, top, w, lh, "${app.backlight}", size, col, 1, false)
+        draw_text(x, bot, w, lh, "󱩎", size, col, 1, false)
     } else if name == "volume.sink" {
         let vtxt = if app.sink_muted { "M" } else { "${app.sink_vol}" }
-        draw_text(x, top, w, lh, vtxt, cfg.font_size, col, 1, false)
-        draw_text(x, bot, w, lh, sink_icon(app), cfg.font_size, col, 1, false)
+        draw_text(x, top, w, lh, vtxt, size, col, 1, false)
+        draw_text(x, bot, w, lh, sink_icon(app), size, col, 1, false)
     } else if name == "volume.source" {
         let vtxt = if app.src_muted { "M" } else { "${app.src_vol}" }
-        draw_text(x, top, w, lh, vtxt, cfg.font_size, col, 1, false)
-        draw_text(x, bot, w, lh, source_icon(app), cfg.font_size, col, 1, false)
+        draw_text(x, top, w, lh, vtxt, size, col, 1, false)
+        draw_text(x, bot, w, lh, source_icon(app), size, col, 1, false)
     } else if name == "battery" {
-        draw_text(x, top, w, lh, "${app.battery}", cfg.font_size, col, 1, false)
-        draw_text(x, bot, w, lh, battery_icon(app), cfg.font_size, col, 1, false)
+        draw_text(x, top, w, lh, "${app.battery}", size, col, 1, false)
+        draw_text(x, bot, w, lh, battery_icon(app), size, col, 1, false)
     } else if name == "cpu" {
-        draw_text(x, top, w, lh, "${app.cpu}%", cfg.font_size, col, 1, false)
-        draw_text(x, bot, w, lh, "󰍛", cfg.font_size, col, 1, false)
+        draw_text(x, top, w, lh, "${app.cpu}%", size, col, 1, false)
+        draw_text(x, bot, w, lh, "󰍛", size, col, 1, false)
     } else if name == "memory" {
-        draw_text(x, top, w, lh, "${app.mem}%", cfg.font_size, col, 1, false)
-        draw_text(x, bot, w, lh, "󰾆", cfg.font_size, col, 1, false)
+        draw_text(x, top, w, lh, "${app.mem}%", size, col, 1, false)
+        draw_text(x, bot, w, lh, "󰾆", size, col, 1, false)
     } else if name == "temperature" {
-        draw_text(x, top, w, lh, "${app.temp}", cfg.font_size, col, 1, false)
-        draw_text(x, bot, w, lh, "℃", cfg.font_size, col, 1, false)
+        draw_text(x, top, w, lh, "${app.temp}", size, col, 1, false)
+        draw_text(x, bot, w, lh, "℃", size, col, 1, false)
     }
 }
 
@@ -361,10 +459,12 @@ fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         hit(x, y, w, h, id)
     }
     if name == "system-expander" {
-        let pad = cfg.padding
-        let (tw, _) = measure(cfg.font_size, false, "󰍹")
+        let pad = mod_pad(cfg, name)
+        let size = mod_size(cfg, name, cfg.font_size)
+        let col = mod_color(cfg, name, cfg.fg)
+        let (tw, _) = measure(size, false, "󰍹")
         let header_w = tw + pad * 2
-        draw_text(x, y, header_w, h, "󰍹", cfg.font_size, cfg.fg, 1, false)
+        draw_text(x, y, header_w, h, "󰍹", size, col, 1, false)
         let eased = drawer_eased_for(app, 30)
         if eased > 0 {
             let cw1 = module_h_width(app, "cpu")
@@ -382,25 +482,27 @@ fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         return
     }
     if name == "tray-expander" {
-        let pad = cfg.padding
-        let (tw, _) = measure(cfg.font_size, false, "󰅃")
+        let pad = mod_pad(cfg, name)
+        let size = mod_size(cfg, name, cfg.font_size)
+        let col = mod_color(cfg, name, cfg.fg)
+        let (tw, _) = measure(size, false, "󰅃")
         let header_w = tw + pad * 2
-        draw_text(x, y, header_w, h, "󰅃", cfg.font_size, cfg.fg, 1, false)
+        draw_text(x, y, header_w, h, "󰅃", size, col, 1, false)
         let eased = drawer_eased_for(app, 31)
         if eased > 0 {
             let n = tray_shown()
-            let cell = tray_cell_px()
+            let cell = tray_cell_px(app)
             let total = n * cell
             let cur_w = (total * eased.to_i32()) / 1000
             let offset = -((total * (1000 - eased.to_i32())) / 1000)
             clip_begin(x + header_w, y, cur_w, h)
-            let icon_px = tray_icon_px()
+            let icon_px = tray_icon_px(app)
             for i in 0..n {
                 let cell_x = x + header_w + offset + i * cell
                 let ix = cell_x + (cell - icon_px) / 2
                 let iy = y + (h - icon_px) / 2
                 if Wayland.bb_tray_draw(i, ix, iy, icon_px) == 0 {
-                    draw_text(cell_x, y, cell, h, "•", cfg.font_size, cfg.muted, 1, false)
+                    draw_text(cell_x, y, cell, h, "•", size, cfg.muted, 1, false)
                 }
                 hit(cell_x, y, cell, h, 400 + i)
             }
@@ -410,7 +512,7 @@ fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         }
         return
     }
-    let size = if name == "clock" { cfg.clock_size } else { cfg.font_size }
+    let size = if name == "clock" { clock_size(app) } else { mod_size(cfg, name, cfg.font_size) }
     let col = module_color(app, name)
     draw_text(x, y, w, h, module_text_h(app, name), size, col, 1, false)
 }
