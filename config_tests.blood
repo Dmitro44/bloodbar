@@ -257,3 +257,26 @@ width = 280
 """) ?? Config.default()
     assert cfg3.popup_width == 280
 }
+
+test "popup scroll_step is configurable globally and per popup" {
+    let cfg = parse_config("""
+[popup]
+scroll_step = 3
+[network.popup]
+scroll_step = 2
+[notifications.popup]
+width = 340
+[weather.popup]
+scroll_step = 0
+""") ?? Config.default()
+    assert cfg.popup_scroll_step == 3
+    assert popup_scroll_step_for(cfg, "network") == 2
+    assert popup_scroll_step_for(cfg, "notifications") == 3
+    assert popup_scroll_step_for(cfg, "weather") == 0
+    assert popup_scroll_step_for(cfg, "missing") == 3
+    let cfg2 = parse_config("[popup]\nscroll_step = 999\n") ?? Config.default()
+    assert cfg2.popup_scroll_step == 16
+    assert popup_scroll_step_for(cfg2, "network") == 16
+    let cfg3 = parse_config("[popup]\nscroll_step = -5\n") ?? Config.default()
+    assert cfg3.popup_scroll_step == 0
+}

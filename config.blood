@@ -18,13 +18,22 @@ pub struct PopupStyle {
     pub width: i32
     pub height: i32
     pub rows: i32
+    pub scroll_step: i32
     pub bg: u32
     pub fg: u32
     pub border: u32
 }
 
 pub fn PopupStyle.default() -> PopupStyle {
-    PopupStyle { width: 0, height: 0, rows: 0, bg: 0, fg: 0, border: 0 }
+    PopupStyle { width: 0, height: 0, rows: 0, scroll_step: -9999, bg: 0, fg: 0, border: 0 }
+}
+
+pub fn popup_scroll_step_for(cfg: Config, name: str) -> i32 {
+    let raw = match cfg.popup_styles.lookup_str(name) {
+        .Some(st) => if st.scroll_step != -9999 { st.scroll_step } else { cfg.popup_scroll_step }
+        .None => cfg.popup_scroll_step
+    }
+    if raw < 0 { 0 } else if raw > 16 { 16 } else { raw }
 }
 
 pub fn popup_rows_for(cfg: Config, name: str, def: i32) -> i32 {
@@ -66,6 +75,7 @@ pub struct Config {
     pub popup_fg: u32
     pub popup_border: u32
     pub popup_width: i32
+    pub popup_scroll_step: i32
     pub gap: i32
     pub drawer_ms: i32
     pub popup_ms: i32
@@ -115,6 +125,7 @@ pub fn Config.default() -> Config {
         popup_fg: 0xffffffff
         popup_border: 0xff585b70
         popup_width: 320
+        popup_scroll_step: 1
         gap: 6
         drawer_ms: 350
         popup_ms: 220
@@ -318,6 +329,7 @@ pub fn parse_config(text: str) -> Option<Config> {
                 width: int_or(pt, "width", 0)
                 height: int_or(pt, "height", 0)
                 rows: int_or(pt, "rows", 0)
+                scroll_step: int_or(pt, "scroll_step", -9999)
                 bg: parse_color(str_or(pt, "background", ""), 0)
                 fg: parse_color(str_or(pt, "foreground", ""), 0)
                 border: parse_color(str_or(pt, "border", ""), 0)
@@ -350,6 +362,10 @@ pub fn parse_config(text: str) -> Option<Config> {
         popup_fg: parse_color(str_or(popup, "foreground", str_or(style, "popup_foreground", "#ffffff")), base.popup_fg)
         popup_border: parse_color(str_or(popup, "border", str_or(style, "popup_border", "#585b70")), base.popup_border)
         popup_width: int_or(popup, "width", int_or(style, "popup_width", base.popup_width))
+        popup_scroll_step: {
+            let v = int_or(popup, "scroll_step", base.popup_scroll_step)
+            if v < 0 { 0 } else if v > 16 { 16 } else { v }
+        }
         gap: int_or(popup, "gap", int_or(style, "popup_gap", base.gap))
         drawer_ms: int_or(style, "drawer_duration_ms", base.drawer_ms)
         popup_ms: int_or(popup, "duration_ms", int_or(style, "popup_duration_ms", base.popup_ms))
