@@ -19,17 +19,20 @@ error = "#f38ba8"
 font = "JetBrainsMono Nerd Font Propo"   # bar icons/text (Nerd Font for glyphs)
 popup_font = "Montserrat"                # popup UI font (any installed font family)
 font_size = 16
-popup_background = "#212121b3"
-popup_foreground = "#ffffff"
-popup_border = "#585b70"
-popup_width = 320
-popup_gap = 6
 drawer_duration_ms = 350   # hover drawer (system-expander / tray-expander) slide duration
-popup_duration_ms = 220    # popup slide-out / slide-back duration
+
+[popup]
+background = "#212121b3"
+foreground = "#ffffff"
+border = "#585b70"
+width = 320
+gap = 6
+duration_ms = 220    # popup slide-out / slide-back duration
 
 # Per-module overrides: any supported module can have its own table.
 # Fields: size (font px), gap (inner spacing; clock = time/date gap), line_gap (extra line spacing),
 # padding (cell padding override), color (#RRGGBB / #RRGGBBAA).
+
 [clock]
 size = 18
 line_gap = 0

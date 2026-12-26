@@ -215,3 +215,43 @@ test "weather config parses location and clamps update interval" {
     assert cfg2.weather_location == ""
     assert cfg2.weather_interval == 86400
 }
+
+test "[popup] table overrides popup settings and legacy style keys still work" {
+    let cfg = parse_config("""
+[popup]
+background = "#112233cc"
+foreground = "#ff0000"
+border = "#00ff00"
+width = 360
+gap = 8
+duration_ms = 150
+""") ?? Config.default()
+    assert cfg.popup_bg == 0xcc112233
+    assert cfg.popup_fg == 0xffff0000
+    assert cfg.popup_border == 0xff00ff00
+    assert cfg.popup_width == 360
+    assert cfg.gap == 8
+    assert cfg.popup_ms == 150
+    let cfg2 = parse_config("""
+[style]
+popup_background = "#223344cc"
+popup_foreground = "#abcdef"
+popup_border = "#123456"
+popup_width = 400
+popup_gap = 10
+popup_duration_ms = 300
+""") ?? Config.default()
+    assert cfg2.popup_bg == 0xcc223344
+    assert cfg2.popup_fg == 0xffabcdef
+    assert cfg2.popup_border == 0xff123456
+    assert cfg2.popup_width == 400
+    assert cfg2.gap == 10
+    assert cfg2.popup_ms == 300
+    let cfg3 = parse_config("""
+[style]
+popup_width = 400
+[popup]
+width = 280
+""") ?? Config.default()
+    assert cfg3.popup_width == 280
+}
