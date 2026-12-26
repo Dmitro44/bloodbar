@@ -72,7 +72,7 @@ pub fn Config.default() -> Config {
         bg: 0xd9212121
         fg: 0xffffffff
         accent: 0xffa6e3a1
-        muted: 0xff585b70
+        muted: 0xff7f849c
         error: 0xfff38ba8
         font: "JetBrainsMono Nerd Font Propo"
         popup_font: "Montserrat"
@@ -268,7 +268,7 @@ pub fn parse_config(text: str) -> Option<Config> {
         bg: parse_color(str_or(style, "background", "#212121d9"), base.bg)
         fg: parse_color(str_or(style, "foreground", "#ffffff"), base.fg)
         accent: parse_color(str_or(style, "accent", "#a6e3a1"), base.accent)
-        muted: parse_color(str_or(style, "muted", "#585b70"), base.muted)
+        muted: parse_color(str_or(style, "muted", "#7f849c"), base.muted)
         error: parse_color(str_or(style, "error", "#f38ba8"), base.error)
         font: str_or(style, "font", "JetBrainsMono Nerd Font Propo")
         popup_font: str_or(style, "popup_font", "Montserrat")
