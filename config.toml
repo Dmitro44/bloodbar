@@ -42,6 +42,9 @@ line_gap = 0
 # [volume.sink]
 # size = 16
 
+[tray]
+show_passive = false   # false = hide Passive SNI items (like waybar); true = show all
+
 [actions]
 # Left-click actions (run through /bin/sh -c; empty string disables the action).
 volume_click = "pavucontrol"       # click on volume module / Mixer button in audio popup

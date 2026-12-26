@@ -37,6 +37,34 @@ static int g_changed;
 static int g_refresh_all;
 static struct tray_item g_items[MAX_TRAY];
 static int g_nitems;
+static int g_show_passive = 0;
+
+static int tray_item_visible(int i) {
+    if (i < 0 || i >= g_nitems) return 0;
+    if (g_show_passive) return 1;
+    return strcmp(g_items[i].status, "Passive") != 0;
+}
+
+static int tray_visible_count(void) {
+    int n = 0;
+    for (int i = 0; i < g_nitems; i++) if (tray_item_visible(i)) n++;
+    return n;
+}
+
+static int tray_visible_to_item(int vis) {
+    if (vis < 0) return -1;
+    int n = 0;
+    for (int i = 0; i < g_nitems; i++) {
+        if (!tray_item_visible(i)) continue;
+        if (n == vis) return i;
+        n++;
+    }
+    return -1;
+}
+
+void bb_tray_set_show_passive(int enabled) {
+    g_show_passive = enabled ? 1 : 0;
+}
 
 static const char *WATCHER_PATH = "/StatusNotifierWatcher";
 static const char *WATCHER_IFACE = "org.kde.StatusNotifierWatcher";
@@ -589,11 +617,12 @@ int bb_tray_take_changed(void) {
     return c;
 }
 
-int bb_tray_count(void) { return g_nitems; }
+int bb_tray_count(void) { return tray_visible_count(); }
 
 int bb_tray_icon(int idx, int x, int y, int size, void *cr_ptr) {
-    if (idx < 0 || idx >= g_nitems || !cr_ptr) return 0;
-    struct tray_item *it = &g_items[idx];
+    int real = tray_visible_to_item(idx);
+    if (real < 0 || !cr_ptr) return 0;
+    struct tray_item *it = &g_items[real];
     if (!it->icon) return 0;
     cairo_t *cr = (cairo_t *)cr_ptr;
     int iw = cairo_image_surface_get_width(it->icon);
@@ -782,8 +811,9 @@ static int tray_menu_fetch(const char *service, const char *path) {
 }
 
 int bb_tray_menu_open(int idx) {
-    if (!g_conn || idx < 0 || idx >= g_nitems) return 0;
-    struct tray_item *it = &g_items[idx];
+    int real = tray_visible_to_item(idx);
+    if (!g_conn || real < 0) return 0;
+    struct tray_item *it = &g_items[real];
     if (!it->menu_path[0]) return 0;
     return tray_menu_fetch(it->service, it->menu_path);
 }
@@ -849,8 +879,9 @@ int bb_tray_menu_back(void) {
 }
 
 int bb_tray_click(int idx, int right) {
-    if (!g_conn || idx < 0 || idx >= g_nitems) return 0;
-    struct tray_item *it = &g_items[idx];
+    int real = tray_visible_to_item(idx);
+    if (!g_conn || real < 0) return 0;
+    struct tray_item *it = &g_items[real];
     const char *member = right ? "ContextMenu" : "Activate";
     DBusMessage *m = dbus_message_new_method_call(it->service, it->path, SNI_IFACE, member);
     if (!m) return 0;

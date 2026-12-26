@@ -53,6 +53,7 @@ pub extern service Wayland {
     fn bb_tray_menu_item_label(i: i32, mut out: [u8]) -> i32 = "bb_tray_menu_item_label";
     fn bb_tray_menu_activate(i: i32) -> i32 = "bb_tray_menu_activate";
     fn bb_tray_menu_back() -> i32 = "bb_tray_menu_back";
+    fn bb_tray_set_show_passive(enabled: i32) = "bb_tray_set_show_passive";
     fn bb_notif_cleared_load() -> i64 = "bb_notif_cleared_load";
     fn bb_notif_cleared_save(id: i64) = "bb_notif_cleared_save";
 }
@@ -102,6 +103,10 @@ pub fn niri_request(req: str) -> str needs { Wayland } {
     let out = buf.slice_mut(0, ulen)
     let s = std.bytes.to_str(out) ?? ""
     s
+}
+
+pub fn set_tray_show_passive(enabled: bool) needs { Wayland } {
+    Wayland.bb_tray_set_show_passive(if enabled { 1 } else { 0 })
 }
 
 pub fn tray_menu_label(i: i32) -> str needs { Wayland } {

@@ -49,6 +49,7 @@ pub struct Config {
     pub center: Vec<str>
     pub right: Vec<str>
     pub mod_styles: Map<str, ModuleStyle>
+    pub tray_show_passive: bool
 }
 
 pub fn Config.default() -> Config {
@@ -89,6 +90,7 @@ pub fn Config.default() -> Config {
         center
         right
         mod_styles: Map.new()
+        tray_show_passive: false
     }
 }
 
@@ -208,6 +210,7 @@ pub fn parse_config(text: str) -> Option<Config> {
     let style = table_or(doc, "style")
     let modules = table_or(doc, "modules")
     let actions = table_or(doc, "actions")
+    let tray_cfg = table_or(doc, "tray")
     let base = Config.default()
     let styles: Map<str, ModuleStyle> = Map.new()
     let known: Vec<str> = [
@@ -261,6 +264,7 @@ pub fn parse_config(text: str) -> Option<Config> {
         center: list_or(modules, "center", base.center)
         right: list_or(modules, "right", base.right)
         mod_styles: styles
+        tray_show_passive: bool_or(tray_cfg, "show_passive", bool_or(tray_cfg, "show_passive_items", false))
     }
     .Some(cfg)
 }

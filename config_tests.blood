@@ -82,6 +82,13 @@ size = 15
     assert vs.size == 15
 }
 
+test "tray show_passive option parses" {
+    let cfg = parse_config("[tray]\nshow_passive = true\n") ?? Config.default()
+    assert cfg.tray_show_passive
+    let cfg2 = parse_config("") ?? Config.default()
+    assert !cfg2.tray_show_passive
+}
+
 test "position and layer codes cover all variants" {
     let text = """
 [bar]

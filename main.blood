@@ -36,6 +36,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
     }
     set_font(cfg0.font)
     set_popup_font(cfg0.popup_font)
+    set_tray_show_passive(cfg0.tray_show_passive)
     let app = App.new(cfg0, text0)
     app.notif_cleared_id = Wayland.bb_notif_cleared_load()
     draw_bar(mut app)
@@ -165,6 +166,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                             app.cfg_text = newtext
                             set_font(app.cfg.font)
                             set_popup_font(app.cfg.popup_font)
+                            set_tray_show_passive(app.cfg.tray_show_passive)
                             if old_pos != app.cfg.pos || old_size != app.cfg.size || old_mt != app.cfg.mt || old_ml != app.cfg.ml || old_mr != app.cfg.mr || old_mb != app.cfg.mb || old_ex != app.cfg.exclusive || old_layer != app.cfg.layer || old_pw != app.cfg.popup_width {
                                 close_popup_now(mut app)
                                 let ex2: i32 = if app.cfg.exclusive { 1 } else { 0 }
