@@ -282,8 +282,8 @@ fn module_text_h(app: App, name: str) -> str needs { Wayland } {
     if name == "battery" { return "${app.battery}% ${battery_icon(app)}" }
     if name == "cpu" { return "󰍛 ${app.cpu}%" }
     if name == "memory" { return "󰾆 ${app.mem}%" }
-    if name == "temperature" { return "${app.temp}℃" }
-    if name == "system" { return "󰍛 ${app.cpu}% 󰾆 ${app.mem}% ${app.temp}℃" }
+    if name == "temperature" { return "${app.temp}°C" }
+    if name == "system" { return "󰍛 ${app.cpu}% 󰾆 ${app.mem}% ${app.temp}°C" }
     if name == "system-icon" { return "󰍹" }
     if name == "weather" { return "${weather_temp_text(app)} ${weather_icon(app)}" }
     ""
@@ -517,7 +517,7 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         mut_y += step
         draw_text(x, mut_y, w, lh, "${app.temp}", size, col, 1, false)
         mut_y += step
-        draw_text(x, mut_y, w, lh, "℃", size, if app.temp >= 80 { cfg.error } else { col }, 1, false)
+        draw_text(x, mut_y, w, lh, "°C", size, if app.temp >= 80 { cfg.error } else { col }, 1, false)
         return
     }
     let lh = mod_line_h(app, name)
@@ -548,7 +548,7 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         draw_text(x, bot, w, lh, "󰾆", size, col, 1, false)
     } else if name == "temperature" {
         draw_text(x, top, w, lh, "${app.temp}", size, col, 1, false)
-        draw_text(x, bot, w, lh, "℃", size, col, 1, false)
+        draw_text(x, bot, w, lh, "°C", size, col, 1, false)
     } else if name == "weather" {
         draw_text(x, top, w, lh, weather_temp_text(app), size, col, 1, false)
         draw_text(x, bot, w, lh, weather_icon(app), size, col, 1, false)

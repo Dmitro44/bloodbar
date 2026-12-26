@@ -22,6 +22,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <malloc.h>
 
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "ext-background-effect-v1-client-protocol.h"
@@ -653,6 +654,7 @@ static int create_popup_shell(void) {
 }
 
 int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, int layer) {
+    mallopt(M_ARENA_MAX, 1);
     memset(&S, 0, sizeof(S));
     S.niri_fd = -1;
     S.audio_fd = -1;

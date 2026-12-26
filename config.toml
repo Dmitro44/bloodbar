@@ -1,25 +1,23 @@
-# bloodbar configuration (TOML). Hot-reloaded every second, including style values.
-
 [bar]
-position = "left"   # left | right | top | bottom
-size = 38           # bar thickness in logical pixels
+position = "left"
+size = 38
 margin_top = 0
 margin_left = 0
 margin_right = 0
 margin_bottom = 0
-exclusive = true    # reserve screen space (layer-shell exclusive zone)
-layer = "top"       # background | bottom | top | overlay
+exclusive = true
+layer = "top"
 
 [style]
-background = "#212121d9"        # RRGGBBAA; 0.85 alpha over #212121
+background = "#212121d9"
 foreground = "#ffffff"
 accent = "#a6e3a1"
 muted = "#7f849c"
 error = "#f38ba8"
-font = "JetBrainsMono Nerd Font Propo"   # bar icons/text (Nerd Font for glyphs)
-popup_font = "Montserrat"                # popup UI font (any installed font family)
+font = "JetBrainsMono Nerd Font Propo"
+popup_font = "Montserrat"
 font_size = 16
-drawer_duration_ms = 350   # hover drawer (system-expander / tray-expander) slide duration
+drawer_duration_ms = 350
 
 [popup]
 background = "#212121b3"
@@ -27,11 +25,7 @@ foreground = "#ffffff"
 border = "#585b70"
 width = 320
 gap = 6
-duration_ms = 220    # popup slide-out / slide-back duration
-
-# Per-module overrides: any supported module can have its own table.
-# Fields: size (font px), gap (inner spacing; clock = time/date gap), line_gap (extra line spacing),
-# padding (cell padding override; global default is 5, set 0 to remove), color (#RRGGBB / #RRGGBBAA).
+duration_ms = 220
 
 [clock]
 size = 18
@@ -43,34 +37,27 @@ size = 18
 line_gap = 0
 padding = 0
 
-# Examples:
-# [cpu]
-# gap = 4
-# [volume.sink]
-# size = 16
-
 [tray]
-show_passive = false   # false = hide Passive SNI items (like waybar); true = show all
+show_passive = false
 
-# Left-click actions live in the module tables (run through /bin/sh -c; empty string disables):
 [volume.sink]
-click = "pavucontrol"       # click on volume.sink / Mixer button in audio popup
-scroll = true               # wheel over icon: volume +/-scroll_step
+click = "pavucontrol"
+scroll = true
 scroll_step = 1
 padding = 6
 
 [volume.source]
-click = "pavucontrol"       # click on volume.source
-scroll = true               # wheel over icon: mic volume +/-scroll_step
+click = "pavucontrol"
+scroll = true
 scroll_step = 1
 padding = 6
 
 [system-icon]
-click = "alacritty -e btop" # click on system-icon
+click = "alacritty -e btop"
 padding = 6
 
 [backlight]
-scroll = true               # wheel over icon: brightness +/-scroll_step
+scroll = true
 scroll_step = 1
 padding = 6
 
@@ -108,30 +95,11 @@ padding = 6
 padding = 6
 
 [weather]
-location = ""          # city name for Open-Meteo geocoding; empty = auto-detect by IP
-update_interval = 900  # seconds between weather updates (60..86400)
+location = ""
+update_interval = 900
 padding = 6
 
-# Per-popup overrides: [notifications.popup], [network.popup], [volume.sink.popup],
-# [volume.source.popup], [backlight.popup], [date.popup], [weather.popup], [tray-expander.popup].
-# Fields: width (px; default style.popup_width), height (0 = auto), rows (visible list rows),
-# background, foreground, border (#RRGGBB/#RRGGBBAA).
-# [notifications.popup]
-# width = 360
-# rows = 8
-# background = "#212121cc"
-
-# popup = false disables the module popup (network, volume.sink/volume.source, notifications, backlight, tray-expander menu).
-# scroll = true enables the mouse wheel on the icon (volume.sink/volume.source %, backlight %);
-# scroll_step sets the wheel step in percent (default 5, clamped 1..100).
-
 [modules]
-# For vertical bars (left/right): left = top group, center = middle, right = bottom group.
-# For horizontal bars (top/bottom): left = left group, center = middle, right = right group.
-# Supported: workspaces, clock, date, tray-expander (hover drawer with StatusNotifierItem tray icons),
-# network, system-expander (hover drawer with cpu/memory/temperature),
-# system, cpu, memory, temperature, system-icon, backlight, volume.sink, volume.source,
-# battery, language, notifications, weather.
 left = ["workspaces"]
 center = ["clock", "date"]
 right = [
