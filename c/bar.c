@@ -840,6 +840,9 @@ void bb_end(void) {
             memcpy(S.bar_hits, S.frame_hits, sizeof(struct hit) * (size_t)S.frame_nhits);
             S.bar_nhits = S.frame_nhits;
         }
+        if (which == 1 && S.popup_layer && S.popup_w > 0 && S.popup_h > 0) {
+            zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)S.popup_w, (uint32_t)S.popup_h);
+        }
         wl_surface_attach(surf, sb->buf, 0, 0);
         wl_surface_damage_buffer(surf, 0, 0, S.draw_w, S.draw_h);
         wl_surface_commit(surf);
@@ -967,12 +970,15 @@ int bb_popup_show(int pw, int ph, int gap, int click_x, int click_y) {
     zwlr_layer_surface_v1_set_exclusive_zone(S.popup_layer, -1);
     zwlr_layer_surface_v1_set_keyboard_interactivity(S.popup_layer,
         ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+    int was_visible = S.popup_visible;
     S.popup_visible = 1;
     S.popup_configured = 0;
     S.popup_nhits = 0;
     S.popup_dx = 0;
     S.popup_dy = 0;
-    wl_surface_attach(S.popup_surf, NULL, 0, 0);
+    if (!was_visible) {
+        wl_surface_attach(S.popup_surf, NULL, 0, 0);
+    }
     wl_surface_commit(S.popup_surf);
     wl_display_flush(S.dpy);
     return 1;
@@ -981,6 +987,9 @@ int bb_popup_show(int pw, int ph, int gap, int click_x, int click_y) {
 void bb_popup_hide(void) {
     if (!S.popup_visible) return;
     if (S.popup_surf) {
+        if (S.popup_layer && S.popup_w > 0 && S.popup_h > 0) {
+            zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)S.popup_w, (uint32_t)S.popup_h);
+        }
         wl_surface_attach(S.popup_surf, NULL, 0, 0);
         wl_surface_commit(S.popup_surf);
     }
