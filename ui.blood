@@ -636,17 +636,30 @@ fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_popup_header(app, "Notifications", pw)
     let y = 50
-    if app.notifs.len() == 0 {
+    let total = app.notifs.len().to_i32()
+    if total == 0 {
         draw_text(16, 62, pw - 32, 30, "No notifications", 13, cfg.muted, 0, false)
     } else {
-        let n = app.notifs.len()
-        let count: u64 = if n > 6 { 6 } else { n }
-        for i in 0..count {
-            let nt = app.notifs[i]
+        let start = if app.notif_scroll < 0 { 0 } else if app.notif_scroll > total { total } else { app.notif_scroll }
+        let avail = total - start
+        let count: i32 = if avail > 6 { 6 } else { avail }
+        let su = start.to_u64()
+        for i in 0..count.to_u64() {
+            let nt = app.notifs[su + i]
             let ry = y + i.to_i32() * 46
             draw_text(16, ry + 2, pw - 32, 20, trunc(nt.summary, 26), 14, cfg.popup_fg, 0, true)
             draw_text(16, ry + 21, pw - 32, 18, trunc(nt.body, 38), 12, cfg.muted, 0, false)
             draw_rect(16, ry + 42, pw - 32, 1, hairline(cfg))
+        }
+        if total > 6 {
+            let track_y = 52
+            let track_h = 274
+            let max_scroll = total - 6
+            let thumb_h: i32 = (track_h * 6) / total
+            let th: i32 = if thumb_h < 14 { 14 } else { thumb_h }
+            let thumb_y = track_y + ((track_h - th) * start) / max_scroll
+            draw_rect(pw - 6, track_y, 2, track_h, hairline(cfg))
+            draw_rect(pw - 6, thumb_y, 2, th, cfg.muted)
         }
     }
     let fy = ph - 36
@@ -772,6 +785,7 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
         spawn("nmcli device wifi rescan >/dev/null 2>&1")
     } else if kind == 3 {
         refresh_notifs(mut app)
+        app.notif_scroll = 0
     }
     let ph = popup_height(app, kind)
     let pw = app.cfg.popup_width
@@ -998,6 +1012,18 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
             }
             return
         }
+        if kind == 4 {
+            if app.popup == 3 {
+                let total = app.notifs.len().to_i32()
+                let max_scroll = if total > 6 { total - 6 } else { 0 }
+                if e.value > 0 {
+                    if app.notif_scroll < max_scroll { app.notif_scroll += 1 }
+                } else {
+                    if app.notif_scroll > 0 { app.notif_scroll -= 1 }
+                }
+            }
+            return
+        }
         if app.popup == 4 {
             if kind != 1 { return }
             if id == 200 {
@@ -1066,6 +1092,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
                 if maxid > app.notif_cleared_id { app.notif_cleared_id = maxid }
                 Wayland.bb_notif_cleared_save(app.notif_cleared_id)
                 app.notifs = Vec.new()
+                app.notif_scroll = 0
                 spawn("makoctl dismiss --all >/dev/null 2>&1")
                 sync_popup_size(mut app)
             }
