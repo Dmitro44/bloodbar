@@ -154,7 +154,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                 dirty = true
             }
         }
-        if !animating && now - last_cfg >= 1_000_000_000 {
+        if now - last_cfg >= 200_000_000 {
             last_cfg = now
             if read_text_opt(path) is .Some(newtext) {
                 if newtext != app.cfg_text {
