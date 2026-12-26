@@ -586,33 +586,6 @@ fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         let (tw, _) = measure(size, false, arrow)
         let header_w = tw + pad * 2
         let eased = drawer_eased_for(app, 31)
-        if tray_expand_left(app) {
-            let hx = x + w - header_w
-            draw_text(hx, y, header_w, h, arrow, size, col, 1, false)
-            if eased > 0 {
-                let n = tray_shown()
-                let cell = tray_cell_px(app)
-                let total = n * cell
-                let cur_w = (total * eased.to_i32()) / 1000
-                let clip_x = hx - cur_w
-                clip_begin(clip_x, y, cur_w, h)
-                let icon_px = tray_icon_px(app)
-                let start_x = hx - total
-                for i in 0..n {
-                    let cell_x = start_x + i * cell
-                    let ix = cell_x + (cell - icon_px) / 2
-                    let iy = y + (h - icon_px) / 2
-                    if Wayland.bb_tray_draw(i, ix, iy, icon_px) == 0 {
-                        draw_text(cell_x, y, cell, h, "•", size, cfg.muted, 1, false)
-                    }
-                    if cell_x + cell > clip_x && cell_x < hx {
-                        hit(cell_x, y, cell, h, 400 + i)
-                    }
-                }
-                clip_end()
-            }
-            return
-        }
         draw_text(x, y, header_w, h, arrow, size, col, 1, false)
         if eased > 0 {
             let n = tray_shown()
