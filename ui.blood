@@ -300,11 +300,11 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
     let pad = cfg.padding
     if name == "system" {
         let mut_y = y + pad
-        draw_text(x, mut_y, w, lh, "${app.cpu}", cfg.font_size, cfg.fg, 1, false)
+        draw_text(x, mut_y, w, lh, "${app.cpu}%", cfg.font_size, cfg.fg, 1, false)
         mut_y += lh
         draw_text(x, mut_y, w, lh, "󰍛", cfg.font_size, cfg.fg, 1, false)
         mut_y += lh
-        draw_text(x, mut_y, w, lh, "${app.mem}", cfg.font_size, cfg.fg, 1, false)
+        draw_text(x, mut_y, w, lh, "${app.mem}%", cfg.font_size, cfg.fg, 1, false)
         mut_y += lh
         draw_text(x, mut_y, w, lh, "󰾆", cfg.font_size, cfg.fg, 1, false)
         mut_y += lh
@@ -332,10 +332,10 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         draw_text(x, top, w, lh, "${app.battery}", cfg.font_size, col, 1, false)
         draw_text(x, bot, w, lh, battery_icon(app), cfg.font_size, col, 1, false)
     } else if name == "cpu" {
-        draw_text(x, top, w, lh, "${app.cpu}", cfg.font_size, col, 1, false)
+        draw_text(x, top, w, lh, "${app.cpu}%", cfg.font_size, col, 1, false)
         draw_text(x, bot, w, lh, "󰍛", cfg.font_size, col, 1, false)
     } else if name == "memory" {
-        draw_text(x, top, w, lh, "${app.mem}", cfg.font_size, col, 1, false)
+        draw_text(x, top, w, lh, "${app.mem}%", cfg.font_size, col, 1, false)
         draw_text(x, bot, w, lh, "󰾆", cfg.font_size, col, 1, false)
     } else if name == "temperature" {
         draw_text(x, top, w, lh, "${app.temp}", cfg.font_size, col, 1, false)

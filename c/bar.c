@@ -269,15 +269,12 @@ static const struct zwlr_layer_surface_v1_listener bar_listener = {
 
 static void popup_configure(void *data, struct zwlr_layer_surface_v1 *layer,
                             uint32_t serial, uint32_t width, uint32_t height) {
-    (void)data;
+    (void)data; (void)width; (void)height;
     zwlr_layer_surface_v1_ack_configure(layer, serial);
     if (!S.popup_visible) return;
-    int w = width > 0 ? (int)width : S.popup_w;
-    int h = height > 0 ? (int)height : S.popup_h;
-    if (!S.popup_configured || w != S.popup_w || h != S.popup_h) {
-        S.popup_w = w; S.popup_h = h;
+    if (!S.popup_configured) {
         S.popup_configured = 1;
-        emit(6, 1, 0, w, h, 0);
+        emit(6, 1, 0, S.popup_w, S.popup_h, 0);
     }
 }
 static void popup_closed(void *data, struct zwlr_layer_surface_v1 *layer) {
@@ -780,9 +777,16 @@ void bb_set_popup_font(const char *family, size_t len) {
     S.popup_font[n] = '\0';
 }
 
+static int popup_surface_w(void) {
+    return S.popup_w + ((S.cfg_pos == 0 || S.cfg_pos == 1) ? S.popup_gap : 0);
+}
+static int popup_surface_h(void) {
+    return S.popup_h + ((S.cfg_pos == 2 || S.cfg_pos == 3) ? S.popup_gap : 0);
+}
+
 static int start_frame(int which, uint32_t bg) {
-    int w = (which == 1) ? S.popup_w : S.bar_w;
-    int h = (which == 1) ? S.popup_h : S.bar_h;
+    int w = (which == 1) ? popup_surface_w() : S.bar_w;
+    int h = (which == 1) ? popup_surface_h() : S.bar_h;
     if (w <= 0 || h <= 0) return 0;
     size_t stride = (size_t)w * 4;
     size_t size = stride * (size_t)h;
@@ -906,7 +910,7 @@ void bb_end(void) {
             S.bar_nhits = S.frame_nhits;
         }
         if (which == 1 && S.popup_layer && S.popup_w > 0 && S.popup_h > 0) {
-            zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)S.popup_w, (uint32_t)S.popup_h);
+            zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)popup_surface_w(), (uint32_t)popup_surface_h());
         }
         wl_surface_attach(surf, sb->buf, 0, 0);
         wl_surface_damage_buffer(surf, 0, 0, S.draw_w, S.draw_h);
@@ -1031,7 +1035,9 @@ int bb_popup_show(int pw, int ph, int gap, int click_x, int click_y) {
     S.popup_base_mb = mbottom; S.popup_base_ml = mleft;
     zwlr_layer_surface_v1_set_anchor(S.popup_layer, anchor);
     zwlr_layer_surface_v1_set_margin(S.popup_layer, mtop, mright, mbottom, mleft);
-    zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)pw, (uint32_t)ph);
+    int surf_w = pw + ((S.cfg_pos == 0 || S.cfg_pos == 1) ? gap : 0);
+    int surf_h = ph + ((S.cfg_pos == 2 || S.cfg_pos == 3) ? gap : 0);
+    zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)surf_w, (uint32_t)surf_h);
     zwlr_layer_surface_v1_set_exclusive_zone(S.popup_layer, -1);
     zwlr_layer_surface_v1_set_keyboard_interactivity(S.popup_layer,
         ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
@@ -1053,7 +1059,7 @@ void bb_popup_hide(void) {
     if (!S.popup_visible) return;
     if (S.popup_surf) {
         if (S.popup_layer && S.popup_w > 0 && S.popup_h > 0) {
-            zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)S.popup_w, (uint32_t)S.popup_h);
+            zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)popup_surface_w(), (uint32_t)popup_surface_h());
         }
         wl_surface_attach(S.popup_surf, NULL, 0, 0);
         wl_surface_commit(S.popup_surf);
@@ -1079,11 +1085,12 @@ void bb_popup_progress(int progress) {
     if (progress > 1000) progress = 1000;
     int rem_x = ((S.popup_w + S.popup_gap) * (1000 - progress)) / 1000;
     int rem_y = ((S.popup_h + S.popup_gap) * (1000 - progress)) / 1000;
+    int gap = S.popup_gap;
     S.popup_dx = 0;
     S.popup_dy = 0;
-    if (S.cfg_pos == 0) S.popup_dx = -rem_x;
+    if (S.cfg_pos == 0) S.popup_dx = gap - rem_x;
     else if (S.cfg_pos == 1) S.popup_dx = rem_x;
-    else if (S.cfg_pos == 2) S.popup_dy = -rem_y;
+    else if (S.cfg_pos == 2) S.popup_dy = gap - rem_y;
     else S.popup_dy = rem_y;
 }
 
