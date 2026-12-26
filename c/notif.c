@@ -1,7 +1,8 @@
 // Notification center for bloodbar.
 // Owns org.freedesktop.Notifications when the name is free (built-in daemon),
-// or reads active + history from mako over D-Bus when mako owns the name.
-// Seen notifications are stored persistently until the user clears them.
+// or watches standard Notify calls on the session bus when any other daemon
+// (mako, dunst, swaync, ...) owns the name. Seen notifications are stored
+// persistently until the user clears them.
 #define _GNU_SOURCE
 #include <dbus/dbus.h>
 #include <fcntl.h>
@@ -20,27 +21,31 @@
 struct notif_entry {
     uint64_t seq;
     uint32_t ext_id;
-    uint8_t source; // 0 = bloodbar built-in daemon, 1 = mako fallback
+    uint8_t source; // 0 = bloodbar built-in daemon, 1 = legacy mako import, 2 = bus monitor
     uint8_t hidden; // dismissed by the user via the per-notification cross
     char owner[64];
     char summary[512];
     char body[1024];
 };
 
-struct nlist {
-    struct notif_entry *items;
-    int n;
-    int cap;
+struct pending_call {
+    int used;
+    char caller[64];
+    uint32_t serial;
+    uint64_t seq;
 };
 
 static DBusConnection *g_conn;
+static DBusConnection *g_ctrl;
 static int g_fd = -1;
-static int g_active; // bloodbar owns org.freedesktop.Notifications
-static int g_mako;   // using mako D-Bus API as fallback
+static int g_active;  // bloodbar owns org.freedesktop.Notifications
+static int g_monitor; // session-bus monitor for an external daemon
 static int g_changed;
 static uint32_t g_next_id = 1;
 static char g_cleared_owner[64];
 static uint32_t g_cleared_id;
+static char g_ext_owner[64];
+static struct pending_call g_pending[64];
 static struct notif_entry *g_items;
 static int g_n;
 static int g_cap;
@@ -227,70 +232,6 @@ static void emit_closed(uint32_t id, uint32_t reason) {
     dbus_message_append_args(sig, DBUS_TYPE_UINT32, &id, DBUS_TYPE_UINT32, &reason, DBUS_TYPE_INVALID);
     dbus_connection_send(g_conn, sig, NULL);
     dbus_message_unref(sig);
-}
-
-static void nlist_push(struct nlist *l, const struct notif_entry *e) {
-    if (!l) return;
-    if (l->n >= l->cap) {
-        int nc = l->cap > 0 ? l->cap * 2 : 16;
-        struct notif_entry *ni = realloc(l->items, sizeof(*ni) * (size_t)nc);
-        if (!ni) return;
-        l->items = ni;
-        l->cap = nc;
-    }
-    l->items[l->n++] = *e;
-}
-
-static int cmp_ext_asc(const void *a, const void *b) {
-    const struct notif_entry *x = a, *y = b;
-    if (x->ext_id > y->ext_id) return 1;
-    if (x->ext_id < y->ext_id) return -1;
-    return 0;
-}
-
-static void parse_mako_into(DBusMessage *reply, struct nlist *list) {
-    if (!reply) return;
-    DBusMessageIter it;
-    if (!dbus_message_iter_init(reply, &it) ||
-        dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_ARRAY)
-        return;
-    DBusMessageIter arr;
-    dbus_message_iter_recurse(&it, &arr);
-    while (dbus_message_iter_get_arg_type(&arr) == DBUS_TYPE_ARRAY) {
-        DBusMessageIter dict;
-        dbus_message_iter_recurse(&arr, &dict);
-        struct notif_entry e;
-        memset(&e, 0, sizeof(e));
-        while (dbus_message_iter_get_arg_type(&dict) == DBUS_TYPE_DICT_ENTRY) {
-            DBusMessageIter ent, var;
-            dbus_message_iter_recurse(&dict, &ent);
-            const char *key = NULL;
-            if (dbus_message_iter_get_arg_type(&ent) == DBUS_TYPE_STRING) {
-                dbus_message_iter_get_basic(&ent, &key);
-                if (key && dbus_message_iter_next(&ent) &&
-                    dbus_message_iter_get_arg_type(&ent) == DBUS_TYPE_VARIANT) {
-                    dbus_message_iter_recurse(&ent, &var);
-                    int vt = dbus_message_iter_get_arg_type(&var);
-                    if (!strcmp(key, "summary") && vt == DBUS_TYPE_STRING) {
-                        const char *sv = NULL;
-                        dbus_message_iter_get_basic(&var, &sv);
-                        copy_utf8(e.summary, sizeof(e.summary), sv);
-                    } else if (!strcmp(key, "body") && vt == DBUS_TYPE_STRING) {
-                        const char *sv = NULL;
-                        dbus_message_iter_get_basic(&var, &sv);
-                        copy_utf8(e.body, sizeof(e.body), sv);
-                    } else if (!strcmp(key, "id") && vt == DBUS_TYPE_UINT32) {
-                        dbus_uint32_t id = 0;
-                        dbus_message_iter_get_basic(&var, &id);
-                        e.ext_id = id;
-                    }
-                }
-            }
-            dbus_message_iter_next(&dict);
-        }
-        if (e.ext_id != 0) nlist_push(list, &e);
-        dbus_message_iter_next(&arr);
-    }
 }
 
 static void send_reply(DBusConnection *conn, DBusMessage *reply) {
@@ -495,64 +436,130 @@ static void bus_name_owner(DBusConnection *conn, const char *name, char *out, si
     dbus_error_free(&err);
 }
 
-static DBusMessage *mako_call(const char *member) {
-    if (!g_conn) return NULL;
-    DBusMessage *m = dbus_message_new_method_call(NOTIF_IFACE,
-        "/fr/emersion/Mako", "fr.emersion.Mako", member);
-    if (!m) return NULL;
-    DBusError err;
-    dbus_error_init(&err);
-    DBusMessage *r = dbus_connection_send_with_reply_and_block(g_conn, m, 500, &err);
-    dbus_error_free(&err);
-    dbus_message_unref(m);
-    return r;
-}
-
-static void append_dict_bool(DBusMessageIter *arr, const char *key, dbus_bool_t val) {
-    DBusMessageIter ent, var;
-    dbus_message_iter_open_container(arr, DBUS_TYPE_DICT_ENTRY, NULL, &ent);
-    dbus_message_iter_append_basic(&ent, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&ent, DBUS_TYPE_VARIANT, "b", &var);
-    dbus_message_iter_append_basic(&var, DBUS_TYPE_BOOLEAN, &val);
-    dbus_message_iter_close_container(&ent, &var);
-    dbus_message_iter_close_container(arr, &ent);
-}
-
-static void append_dict_u32(DBusMessageIter *arr, const char *key, dbus_uint32_t val) {
-    DBusMessageIter ent, var;
-    dbus_message_iter_open_container(arr, DBUS_TYPE_DICT_ENTRY, NULL, &ent);
-    dbus_message_iter_append_basic(&ent, DBUS_TYPE_STRING, &key);
-    dbus_message_iter_open_container(&ent, DBUS_TYPE_VARIANT, "u", &var);
-    dbus_message_iter_append_basic(&var, DBUS_TYPE_UINT32, &val);
-    dbus_message_iter_close_container(&ent, &var);
-    dbus_message_iter_close_container(arr, &ent);
-}
-
-static void mako_dismiss(uint32_t id, dbus_bool_t all) {
-    if (!g_conn) return;
-    DBusMessage *m = dbus_message_new_method_call(NOTIF_IFACE,
-        "/fr/emersion/Mako", "fr.emersion.Mako", "DismissNotifications");
+static void close_external_notification(uint32_t id) {
+    if (!g_ctrl || id == 0) return;
+    DBusMessage *m = dbus_message_new_method_call(NOTIF_IFACE, NOTIF_PATH, NOTIF_IFACE, "CloseNotification");
     if (!m) return;
-    DBusMessageIter it, arr;
-    dbus_message_iter_init_append(m, &it);
-    dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "{sv}", &arr);
-    append_dict_u32(&arr, "id", id);
-    append_dict_bool(&arr, "group", FALSE);
-    append_dict_bool(&arr, "history", FALSE);
-    append_dict_bool(&arr, "all", all);
-    dbus_message_iter_close_container(&it, &arr);
-    DBusError err;
-    dbus_error_init(&err);
-    DBusMessage *r = dbus_connection_send_with_reply_and_block(g_conn, m, 500, &err);
-    if (r) dbus_message_unref(r);
-    dbus_error_free(&err);
+    dbus_message_set_no_reply(m, TRUE);
+    dbus_message_append_args(m, DBUS_TYPE_UINT32, &id, DBUS_TYPE_INVALID);
+    dbus_connection_send(g_ctrl, m, NULL);
+    dbus_connection_flush(g_ctrl);
     dbus_message_unref(m);
 }
 
-static void mako_dismiss_all(void) { mako_dismiss(0, TRUE); }
+static void pending_add(const char *caller, uint32_t serial, uint64_t seq) {
+    if (!caller) caller = "";
+    int slot = -1;
+    for (int i = 0; i < 64; i++) {
+        if (g_pending[i].used && g_pending[i].serial == serial &&
+            strcmp(g_pending[i].caller, caller) == 0) {
+            slot = i;
+            break;
+        }
+        if (!g_pending[i].used && slot < 0) slot = i;
+    }
+    if (slot < 0) slot = 0;
+    g_pending[slot].used = 1;
+    copy_utf8(g_pending[slot].caller, sizeof(g_pending[slot].caller), caller);
+    g_pending[slot].serial = serial;
+    g_pending[slot].seq = seq;
+}
+
+static struct notif_entry *entry_by_seq(uint64_t seq) {
+    for (int i = 0; i < g_n; i++) {
+        if (g_items[i].seq == seq) return &g_items[i];
+    }
+    return NULL;
+}
+
+static DBusHandlerResult monitor_filter(DBusConnection *conn, DBusMessage *msg, void *user) {
+    (void)conn;
+    (void)user;
+    if (dbus_message_is_method_call(msg, NOTIF_IFACE, "Notify")) {
+        DBusMessageIter it;
+        if (!dbus_message_iter_init(msg, &it) ||
+            dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
+            return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        const char *app = "";
+        dbus_message_iter_get_basic(&it, &app);
+        dbus_message_iter_next(&it);
+        if (dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_UINT32)
+            return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        dbus_uint32_t replaces = 0;
+        dbus_message_iter_get_basic(&it, &replaces);
+        dbus_message_iter_next(&it);
+        if (dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
+            return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        const char *icon = "";
+        dbus_message_iter_get_basic(&it, &icon);
+        (void)icon;
+        dbus_message_iter_next(&it);
+        if (dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
+            return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        const char *summary = "";
+        dbus_message_iter_get_basic(&it, &summary);
+        dbus_message_iter_next(&it);
+        if (dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
+            return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        const char *body = "";
+        dbus_message_iter_get_basic(&it, &body);
+
+        int idx = -1;
+        if (replaces != 0 && g_ext_owner[0])
+            idx = find_entry(2, g_ext_owner, replaces);
+        uint64_t seq = 0;
+        if (idx >= 0) {
+            if (set_entry_text(&g_items[idx], summary, body)) {
+                g_changed = 1;
+                save_state();
+            }
+            seq = g_items[idx].seq;
+        } else {
+            struct notif_entry *e = prepend_entry(2, "", 0);
+            if (!e) return DBUS_HANDLER_RESULT_HANDLED;
+            set_entry_text(e, summary, body);
+            (void)app;
+            seq = e->seq;
+            g_changed = 1;
+            save_state();
+        }
+        const char *sender = dbus_message_get_sender(msg);
+        uint32_t serial = dbus_message_get_serial(msg);
+        pending_add(sender, serial, seq);
+        return DBUS_HANDLER_RESULT_HANDLED;
+    }
+    if (dbus_message_get_type(msg) == DBUS_MESSAGE_TYPE_METHOD_RETURN) {
+        const char *dest = dbus_message_get_destination(msg);
+        uint32_t reply = dbus_message_get_reply_serial(msg);
+        if (!dest || reply == 0) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        for (int i = 0; i < 64; i++) {
+            if (!g_pending[i].used || g_pending[i].serial != reply ||
+                strcmp(g_pending[i].caller, dest) != 0)
+                continue;
+            uint64_t seq = g_pending[i].seq;
+            g_pending[i].used = 0;
+            DBusMessageIter it;
+            if (dbus_message_iter_init(msg, &it) &&
+                dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_UINT32) {
+                dbus_uint32_t id = 0;
+                dbus_message_iter_get_basic(&it, &id);
+                struct notif_entry *e = entry_by_seq(seq);
+                if (e) {
+                    e->ext_id = id;
+                    const char *sender = dbus_message_get_sender(msg);
+                    copy_utf8(e->owner, sizeof(e->owner), sender);
+                    if (sender) copy_utf8(g_ext_owner, sizeof(g_ext_owner), sender);
+                    save_state();
+                }
+            }
+            return DBUS_HANDLER_RESULT_HANDLED;
+        }
+    }
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+}
 
 int bb_notif_init(void) {
-    if (g_active || g_mako) return 1;
+    if (g_active || g_monitor) return 1;
     DBusError err;
     dbus_error_init(&err);
     DBusConnection *conn = dbus_bus_get_private(DBUS_BUS_SESSION, &err);
@@ -591,32 +598,58 @@ int bb_notif_init(void) {
         return 1;
     }
     dbus_error_free(&err);
-    // Name is taken: if it is mako, read active + history through its D-Bus API.
-    DBusMessage *probe = dbus_message_new_method_call(NOTIF_IFACE,
-        "/fr/emersion/Mako", "fr.emersion.Mako", "ListHistory");
-    DBusError perr;
-    dbus_error_init(&perr);
-    DBusMessage *pr = probe ? dbus_connection_send_with_reply_and_block(conn, probe, 400, &perr) : NULL;
-    if (probe) dbus_message_unref(probe);
-    dbus_error_free(&perr);
-    if (pr) {
-        dbus_message_unref(pr);
+    // Name is taken by any notification daemon: observe standard Notify calls
+    // on the session bus, so this works with mako, dunst, swaync, etc.
+    bus_name_owner(conn, NOTIF_IFACE, g_ext_owner, sizeof(g_ext_owner));
+    dbus_connection_add_filter(conn, monitor_filter, NULL, NULL);
+    DBusMessage *m = dbus_message_new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus",
+        "org.freedesktop.DBus.Monitoring", "BecomeMonitor");
+    DBusMessage *reply = NULL;
+    if (m) {
+        DBusMessageIter it, arr;
+        dbus_message_iter_init_append(m, &it);
+        dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "s", &arr);
+        const char *rule1 = "type='method_call',interface='org.freedesktop.Notifications',member='Notify'";
+        const char *rule2 = "type='method_return'";
+        dbus_message_iter_append_basic(&arr, DBUS_TYPE_STRING, &rule1);
+        dbus_message_iter_append_basic(&arr, DBUS_TYPE_STRING, &rule2);
+        dbus_message_iter_close_container(&it, &arr);
+        dbus_uint32_t flags = 0;
+        dbus_message_iter_append_basic(&it, DBUS_TYPE_UINT32, &flags);
+        DBusError merr;
+        dbus_error_init(&merr);
+        reply = dbus_connection_send_with_reply_and_block(conn, m, 500, &merr);
+        dbus_error_free(&merr);
+        dbus_message_unref(m);
+    }
+    if (reply) {
+        dbus_message_unref(reply);
         g_conn = conn;
-        g_mako = 1;
+        g_monitor = 1;
+        dbus_connection_get_unix_fd(conn, &g_fd);
+        if (g_fd >= 0) {
+            int flags = fcntl(g_fd, F_GETFL, 0);
+            if (flags >= 0) fcntl(g_fd, F_SETFL, flags | O_NONBLOCK);
+        }
+        DBusError cerr;
+        dbus_error_init(&cerr);
+        g_ctrl = dbus_bus_get_private(DBUS_BUS_SESSION, &cerr);
+        if (g_ctrl) dbus_connection_set_exit_on_disconnect(g_ctrl, FALSE);
+        dbus_error_free(&cerr);
         load_state();
         return 1;
     }
-    fprintf(stderr, "bloodbar: notifications disabled (%s is owned by an unsupported daemon)\n", NOTIF_IFACE);
+    fprintf(stderr, "bloodbar: notifications disabled (cannot watch %s; another daemon owns it)\n", NOTIF_IFACE);
     dbus_connection_close(conn);
     dbus_connection_unref(conn);
     load_state();
     return 0;
 }
 
-int bb_notif_fd(void) { return g_active ? g_fd : -1; }
+int bb_notif_fd(void) { return (g_active || g_monitor) ? g_fd : -1; }
 
 void bb_notif_dispatch(void) {
-    if (!g_conn || !g_active) return;
+    if (!g_conn || (!g_active && !g_monitor)) return;
     dbus_connection_read_write(g_conn, 0);
     while (dbus_connection_dispatch(g_conn) == DBUS_DISPATCH_DATA_REMAINS) {}
     dbus_connection_flush(g_conn);
@@ -629,36 +662,7 @@ int bb_notif_take_changed(void) {
 }
 
 void bb_notif_refresh(void) {
-    if (g_active || !g_mako || !g_conn) return;
-    char owner[64];
-    bus_name_owner(g_conn, NOTIF_IFACE, owner, sizeof(owner));
-    const char *oname = owner;
-    uint32_t skip_id = strcmp(oname, g_cleared_owner) == 0 ? g_cleared_id : 0;
-
-    struct nlist list = {0};
-    DBusMessage *ra = mako_call("ListNotifications");
-    if (ra) { parse_mako_into(ra, &list); dbus_message_unref(ra); }
-    DBusMessage *rh = mako_call("ListHistory");
-    if (rh) { parse_mako_into(rh, &list); dbus_message_unref(rh); }
-    if (list.n > 1) qsort(list.items, (size_t)list.n, sizeof(list.items[0]), cmp_ext_asc);
-
-    int changed = 0;
-    for (int i = 0; i < list.n; i++) {
-        struct notif_entry *r = &list.items[i];
-        if (r->ext_id == 0) continue;
-        if (skip_id != 0 && r->ext_id <= skip_id) continue;
-        if (i > 0 && list.items[i - 1].ext_id == r->ext_id) continue;
-        int idx = find_entry(1, oname, r->ext_id);
-        if (idx >= 0) {
-            if (set_entry_text(&g_items[idx], r->summary, r->body)) changed = 1;
-        } else {
-            struct notif_entry *e = prepend_entry(1, oname, r->ext_id);
-            if (e) set_entry_text(e, r->summary, r->body);
-            changed = 1;
-        }
-    }
-    free(list.items);
-    if (changed) save_state();
+    // Monitor mode receives notifications live; built-in mode stores them directly.
 }
 
 static struct notif_entry *entry_by_visible(int vis) {
@@ -709,8 +713,9 @@ void bb_notif_dismiss(long long id) {
         if (g_items[i].source == 0) {
             emit_closed(g_items[i].ext_id, 2);
             if (g_conn) dbus_connection_flush(g_conn);
-        } else if (g_mako) {
-            mako_dismiss(g_items[i].ext_id, FALSE);
+        } else if (g_items[i].source == 2 && g_items[i].ext_id != 0 &&
+                   g_ext_owner[0] && strcmp(g_items[i].owner, g_ext_owner) == 0) {
+            close_external_notification(g_items[i].ext_id);
         }
         save_state();
         return;
@@ -723,21 +728,13 @@ void bb_notif_clear_all(void) {
             if (!g_items[i].hidden && g_items[i].source == 0) emit_closed(g_items[i].ext_id, 2);
         }
         if (g_conn) dbus_connection_flush(g_conn);
-    } else if (g_mako && g_conn) {
-        char owner[64];
-        bus_name_owner(g_conn, NOTIF_IFACE, owner, sizeof(owner));
-        const char *oname = owner;
-        uint32_t maxid = 0;
-        int same_owner = strcmp(oname, g_cleared_owner) == 0;
-        if (same_owner) maxid = g_cleared_id;
+    } else if (g_monitor) {
         for (int i = 0; i < g_n; i++) {
-            if (g_items[i].source == 1 && strcmp(g_items[i].owner, oname) == 0 &&
-                g_items[i].ext_id > maxid)
-                maxid = g_items[i].ext_id;
+            if (!g_items[i].hidden && g_items[i].source == 2 && g_items[i].ext_id != 0 &&
+                g_ext_owner[0] && strcmp(g_items[i].owner, g_ext_owner) == 0)
+                close_external_notification(g_items[i].ext_id);
         }
-        copy_utf8(g_cleared_owner, sizeof(g_cleared_owner), oname);
-        g_cleared_id = maxid;
-        mako_dismiss_all();
+        if (g_ctrl) dbus_connection_flush(g_ctrl);
     }
     g_n = 0;
     save_state();
