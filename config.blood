@@ -73,7 +73,7 @@ pub fn Config.default() -> Config {
         popup_font: "Montserrat"
         font_size: 16
         clock_size: 18
-        clock_gap: 15
+        clock_gap: 12
         clock_line_gap: 0
         padding: 6
         popup_bg: 0xf2212121

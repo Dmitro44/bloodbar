@@ -123,7 +123,9 @@ fn clock_gap(app: App) -> i32 {
 }
 
 fn clock_line_gap(app: App) -> i32 {
-    mod_line_gap(app.cfg, "clock", app.cfg.clock_line_gap)
+    // line_gap = 0 is the compact default (equivalent to the old -5 px).
+    let v = mod_line_gap(app.cfg, "clock", app.cfg.clock_line_gap) - 5
+    if v < -15 { -15 } else if v > 95 { 95 } else { v }
 }
 
 fn clock_v_height(app: App) -> i32 needs { Wayland } {
