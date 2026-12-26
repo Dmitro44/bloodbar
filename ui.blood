@@ -47,8 +47,12 @@ fn clock_line_h(app: App) -> i32 needs { Wayland } {
     th
 }
 
+fn clock_gap(app: App) -> i32 needs { Wayland } {
+    (clock_line_h(app) * 3) / 5
+}
+
 fn clock_v_height(app: App) -> i32 needs { Wayland } {
-    clock_line_h(app) * 4 + 14
+    clock_line_h(app) * 4 + clock_gap(app) + 14
 }
 
 fn ease_u64(p: u64) -> u64 {
@@ -233,11 +237,12 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
     }
     if name == "clock" {
         let lh = clock_line_h(app)
+        let gap = clock_gap(app)
         let mut_y = y + 7
         draw_text(x, mut_y, w, lh, app.clock_h, cfg.clock_size, cfg.fg, 1, false)
         mut_y += lh
         draw_text(x, mut_y, w, lh, app.clock_m, cfg.clock_size, cfg.fg, 1, false)
-        mut_y += lh
+        mut_y += lh + gap
         draw_text(x, mut_y, w, lh, app.clock_d, cfg.clock_size, cfg.accent, 1, false)
         mut_y += lh
         draw_text(x, mut_y, w, lh, app.clock_mo, cfg.clock_size, cfg.accent, 1, false)
