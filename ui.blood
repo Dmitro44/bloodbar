@@ -720,10 +720,6 @@ fn system_click_for(app: App) -> str {
 fn draw_popup_header(app: App, title: str, pw: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_text(16, 10, pw - 72, 26, title, 16, cfg.popup_fg, 0, true)
-    hover_bg(app, 200, pw - 36, 8, 28, 28)
-    let xcol = if app.popup_hover_id == 200 { cfg.popup_fg } else { cfg.muted }
-    draw_text(pw - 36, 8, 28, 28, "×", 24, xcol, 1, false)
-    hit(pw - 36, 8, 28, 28, 200)
     draw_rect(0, 44, pw, 1, hairline(cfg))
 }
 
@@ -772,10 +768,10 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
     let _ = ph
     draw_popup_header(app, "Wi-Fi", pw)
-    hover_bg(app, 208, pw - 72, 8, 28, 28)
+    hover_bg(app, 208, pw - 36, 8, 28, 28)
     let rcol = if app.popup_hover_id == 208 { cfg.popup_fg } else { cfg.muted }
-    draw_icon(pw - 72, 8, 28, 28, "󰑐", 16, rcol, 1)
-    hit(pw - 72, 8, 28, 28, 208)
+    draw_icon(pw - 36, 8, 28, 28, "󰑐", 16, rcol, 1)
+    hit(pw - 36, 8, 28, 28, 208)
     let status = if app.net_kind == 1 { "Connected · ${app.net_ssid}" } else if app.net_kind == 2 { "Ethernet · ${app.net_ssid}" } else { "Disconnected" }
     let scol = if app.net_kind == 0 { cfg.error } else { cfg.accent }
     draw_text(16, 49, pw - 32, 20, status, 12, scol, 0, false)
@@ -821,6 +817,12 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
     }
 }
 
+fn notif_start(app: App) -> i32 {
+    let total = app.notifs.len().to_i32()
+    let max_scroll = if total > 6 { total - 6 } else { 0 }
+    if app.notif_scroll < 0 { 0 } else if app.notif_scroll > max_scroll { max_scroll } else { app.notif_scroll }
+}
+
 fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_popup_header(app, "Notifications", pw)
@@ -829,16 +831,23 @@ fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
     if total == 0 {
         draw_text(16, 62, pw - 32, 30, "No notifications", 13, cfg.muted, 0, false)
     } else {
-        let start = if app.notif_scroll < 0 { 0 } else if app.notif_scroll > total { total } else { app.notif_scroll }
+        let start = notif_start(app)
         let avail = total - start
         let count: i32 = if avail > 6 { 6 } else { avail }
         let su = start.to_u64()
         for i in 0..count.to_u64() {
             let nt = app.notifs[su + i]
-            let ry = y + i.to_i32() * 46
-            draw_text(16, ry + 2, pw - 32, 20, trunc(nt.summary, 26), 14, cfg.popup_fg, 0, true)
-            draw_text(16, ry + 21, pw - 32, 18, trunc(nt.body, 38), 12, cfg.muted, 0, false)
+            let ii = i.to_i32()
+            let ry = y + ii * 46
+            draw_text(16, ry + 2, pw - 56, 20, trunc(nt.summary, 24), 14, cfg.popup_fg, 0, true)
+            draw_text(16, ry + 21, pw - 56, 18, trunc(nt.body, 34), 12, cfg.muted, 0, false)
+            let bx = pw - 32
+            let by = ry + 11
+            hover_bg(app, 300 + ii, bx, by, 24, 24)
+            let xcol = if app.popup_hover_id == 300 + ii { cfg.popup_fg } else { cfg.muted }
+            draw_text(bx, by, 24, 24, "×", 20, xcol, 1, false)
             draw_rect(16, ry + 42, pw - 32, 1, hairline(cfg))
+            hit(bx, by, 24, 24, 300 + ii)
         }
         if total > 6 {
             let track_y = 52
@@ -1348,6 +1357,14 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 app.notifs = Vec.new()
                 app.notif_scroll = 0
                 sync_popup_size(mut app)
+            } else if id >= 300 && id < 306 {
+                let idx = notif_start(app) + (id - 300)
+                if idx >= 0 && idx.to_u64() < app.notifs.len() {
+                    let nid = app.notifs[idx.to_u64()].id
+                    notif_dismiss(nid)
+                    refresh_notifs(mut app)
+                    sync_popup_size(mut app)
+                }
             }
         } else if app.popup == 5 {
             let cx = popup_content_x(app, e.x)

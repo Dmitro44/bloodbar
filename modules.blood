@@ -533,16 +533,15 @@ pub fn refresh_wifi(mut app: App) needs { std.sys.Process, std.sys.Env } {
 }
 
 pub fn refresh_notifs(mut app: App) needs { Wayland } {
+    notif_refresh()
     let out: Vec<NotifInfo> = []
-    if notif_builtin() {
-        let n = notif_count()
-        for i in 0..n {
-            out.push(NotifInfo {
-                id: notif_id(i)
-                summary: notif_summary(i)
-                body: notif_body(i)
-            })
-        }
+    let n = notif_count()
+    for i in 0..n {
+        out.push(NotifInfo {
+            id: notif_id(i)
+            summary: notif_summary(i)
+            body: notif_body(i)
+        })
     }
     app.notifs = out
     let total = app.notifs.len().to_i32()

@@ -56,12 +56,13 @@ pub extern service Wayland {
     fn bb_tray_menu_activate(i: i32) -> i32 = "bb_tray_menu_activate";
     fn bb_tray_menu_back() -> i32 = "bb_tray_menu_back";
     fn bb_tray_set_show_passive(enabled: i32) = "bb_tray_set_show_passive";
-    fn bb_notif_builtin() -> i32 = "bb_notif_builtin";
+    fn bb_notif_refresh() = "bb_notif_refresh";
     fn bb_notif_count() -> i32 = "bb_notif_count";
     fn bb_notif_id(i: i32) -> i64 = "bb_notif_id";
     fn bb_notif_summary(i: i32, mut out: [u8]) -> i32 = "bb_notif_summary";
     fn bb_notif_body(i: i32, mut out: [u8]) -> i32 = "bb_notif_body";
     fn bb_notif_clear_all() = "bb_notif_clear_all";
+    fn bb_notif_dismiss(id: i64) = "bb_notif_dismiss";
 }
 
 pub fn set_font(font: str) needs { Wayland } {
@@ -122,8 +123,8 @@ pub fn niri_request(req: str) -> str needs { Wayland } {
     s
 }
 
-pub fn notif_builtin() -> bool needs { Wayland } {
-    Wayland.bb_notif_builtin() != 0
+pub fn notif_refresh() needs { Wayland } {
+    Wayland.bb_notif_refresh()
 }
 
 pub fn notif_count() -> i32 needs { Wayland } {
@@ -154,6 +155,10 @@ pub fn notif_body(i: i32) -> str needs { Wayland } {
 
 pub fn notif_clear_all() needs { Wayland } {
     Wayland.bb_notif_clear_all()
+}
+
+pub fn notif_dismiss(id: i64) needs { Wayland } {
+    Wayland.bb_notif_dismiss(id)
 }
 
 pub fn set_tray_show_passive(enabled: bool) needs { Wayland } {
