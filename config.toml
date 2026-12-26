@@ -45,10 +45,15 @@ line_gap = 0
 [tray]
 show_passive = false   # false = hide Passive SNI items (like waybar); true = show all
 
-[actions]
-# Left-click actions (run through /bin/sh -c; empty string disables the action).
-volume_click = "pavucontrol"       # click on volume module / Mixer button in audio popup
-system_click = "alacritty -e btop" # click on system-icon
+# Left-click actions live in the module tables (run through /bin/sh -c; empty string disables):
+[volume.sink]
+click = "pavucontrol"       # click on volume.sink / Mixer button in audio popup
+
+[volume.source]
+click = "pavucontrol"       # click on volume.source
+
+[system-icon]
+click = "alacritty -e btop" # click on system-icon
 
 [modules]
 # For vertical bars (left/right): left = top group, center = middle, right = bottom group.

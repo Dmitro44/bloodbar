@@ -671,6 +671,20 @@ fn draw_slider_line(app: App, level: i32, x: i32, y: i32, w: i32, id: i32) needs
     hit(x - 8, y - 18, w + 16, 40, id)
 }
 
+fn volume_click_for(app: App, name: str) -> str {
+    match app.cfg.mod_clicks.lookup_str(name) {
+        .Some(c) => c
+        .None => app.cfg.volume_click.clone()
+    }
+}
+
+fn system_click_for(app: App) -> str {
+    match app.cfg.mod_clicks.lookup_str("system-icon") {
+        .Some(c) => c
+        .None => app.cfg.system_click.clone()
+    }
+}
+
 fn draw_popup_header(app: App, title: str, pw: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_text(16, 10, pw - 72, 26, title, 16, cfg.popup_fg, 0, true)
@@ -684,7 +698,8 @@ fn draw_popup_header(app: App, title: str, pw: i32) needs { Wayland } {
 fn draw_popup_audio(mut app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_popup_header(app, "Audio", pw)
-    if !cfg.volume_click.is_empty() {
+    let mclick = volume_click_for(app, "volume.sink")
+    if !mclick.is_empty() {
         let (tw, th) = measure_popup(12, false, "Mixer")
         let mx = pw - 42 - tw
         let my = 22 - th / 2
@@ -1098,16 +1113,19 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
             return
         }
         if id == 17 || id == 18 {
-            if !app.cfg.volume_click.is_empty() {
-                spawn(app.cfg.volume_click)
+            let name = if id == 17 { "volume.sink" } else { "volume.source" }
+            let cmd = volume_click_for(app, name)
+            if !cmd.is_empty() {
+                spawn(cmd)
             } else {
                 open_popup(mut app, 1, e.x, e.y, false)
             }
             return
         }
         if id == 12 {
-            if !app.cfg.system_click.is_empty() {
-                spawn(app.cfg.system_click)
+            let cmd = system_click_for(app)
+            if !cmd.is_empty() {
+                spawn(cmd)
             }
             return
         }
@@ -1164,8 +1182,9 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
         if app.popup == 1 {
             if kind == 1 {
                 if id == 200 { close_popup(mut app) } else if id == 205 {
-                    if !app.cfg.volume_click.is_empty() {
-                        spawn(app.cfg.volume_click)
+                    let cmd = volume_click_for(app, "volume.sink")
+                    if !cmd.is_empty() {
+                        spawn(cmd)
                         close_popup(mut app)
                     }
                 } else if id == 202 {

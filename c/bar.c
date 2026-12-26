@@ -629,7 +629,7 @@ static int create_popup_shell(void) {
     if (!S.popup_surf) return 0;
     wl_surface_add_listener(S.popup_surf, &surface_listener, NULL);
     S.popup_layer = zwlr_layer_shell_v1_get_layer_surface(S.layer_shell, S.popup_surf, NULL,
-                                                          (uint32_t)S.layer_kind, "bb-popup");
+                                                          (uint32_t)S.layer_kind, "bloodbar-popup");
     if (!S.popup_layer) { wl_surface_destroy(S.popup_surf); S.popup_surf = NULL; return 0; }
     zwlr_layer_surface_v1_set_anchor(S.popup_layer,
         ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);

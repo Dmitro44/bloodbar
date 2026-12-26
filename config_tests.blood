@@ -82,6 +82,28 @@ size = 15
     assert vs.size == 15
 }
 
+test "module click actions override per module" {
+    let text = """
+[volume.sink]
+size = 16
+click = "pavucontrol"
+
+[volume.source]
+click = ""
+
+[system-icon]
+click = "alacritty -e btop"
+"""
+    let cfg = parse_config(text) ?? Config.default()
+    assert (cfg.mod_clicks.lookup_str("volume.sink") ?? "") == "pavucontrol"
+    assert (cfg.mod_clicks.lookup_str("volume.source") ?? "x") == ""
+    assert (cfg.mod_clicks.lookup_str("system-icon") ?? "") == "alacritty -e btop"
+    assert cfg.mod_clicks.lookup_str("clock").is_none()
+    let cfg2 = parse_config("[actions]\nvolume_click = \"wpctl\"\n") ?? Config.default()
+    assert (cfg2.mod_clicks.lookup_str("volume.sink") ?? "") == ""
+    assert cfg2.volume_click == "wpctl"
+}
+
 test "tray show_passive option parses" {
     let cfg = parse_config("[tray]\nshow_passive = true\n") ?? Config.default()
     assert cfg.tray_show_passive

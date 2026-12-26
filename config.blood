@@ -49,6 +49,7 @@ pub struct Config {
     pub center: Vec<str>
     pub right: Vec<str>
     pub mod_styles: Map<str, ModuleStyle>
+    pub mod_clicks: Map<str, str>
     pub tray_show_passive: bool
 }
 
@@ -90,6 +91,7 @@ pub fn Config.default() -> Config {
         center
         right
         mod_styles: Map.new()
+        mod_clicks: Map.new()
         tray_show_passive: false
     }
 }
@@ -213,6 +215,7 @@ pub fn parse_config(text: str) -> Option<Config> {
     let tray_cfg = table_or(doc, "tray")
     let base = Config.default()
     let styles: Map<str, ModuleStyle> = Map.new()
+    let clicks: Map<str, str> = Map.new()
     let known: Vec<str> = [
         "workspaces", "clock", "network", "system-expander", "tray-expander",
         "system", "cpu", "memory", "temperature", "system-icon", "backlight",
@@ -228,6 +231,9 @@ pub fn parse_config(text: str) -> Option<Config> {
                 color: parse_color(str_or(t, "color", ""), 0)
             }
             styles.insert(name.clone(), st)
+            if t.get_str("click") is .Some(cmd) {
+                clicks.insert(name.clone(), cmd)
+            }
         }
     }
     let cfg = Config {
@@ -264,6 +270,7 @@ pub fn parse_config(text: str) -> Option<Config> {
         center: list_or(modules, "center", base.center)
         right: list_or(modules, "right", base.right)
         mod_styles: styles
+        mod_clicks: clicks
         tray_show_passive: bool_or(tray_cfg, "show_passive", bool_or(tray_cfg, "show_passive_items", false))
     }
     .Some(cfg)
