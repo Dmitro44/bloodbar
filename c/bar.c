@@ -57,6 +57,7 @@ struct output {
     int32_t width, height; // physical mode
     int32_t scale;
     int32_t transform;
+    int32_t refresh; // mHz
     int done;
 };
 
@@ -77,7 +78,7 @@ struct bb_state {
     struct ext_background_effect_manager_v1 *bg_effect_mgr;
     struct output outputs[MAX_OUTPUTS];
     int noutputs;
-    int out_w, out_h, out_scale;
+    int out_w, out_h, out_scale, out_refresh;
 
     int cfg_pos; // 0 left, 1 right, 2 top, 3 bottom
     int cfg_size;
@@ -193,11 +194,12 @@ static void output_geometry(void *data, struct wl_output *o, int32_t x, int32_t 
 }
 static void output_mode(void *data, struct wl_output *o, uint32_t flags,
                         int32_t width, int32_t height, int32_t refresh) {
-    (void)o; (void)refresh;
+    (void)o;
     struct output *out = data;
     if (flags & WL_OUTPUT_MODE_CURRENT) {
         out->width = width;
         out->height = height;
+        out->refresh = refresh;
     }
 }
 static void output_done(void *data, struct wl_output *o) {
@@ -213,6 +215,7 @@ static void output_done(void *data, struct wl_output *o) {
     }
     if (w > 0 && h > 0) {
         S.out_w = w; S.out_h = h; S.out_scale = scale;
+        if (out->refresh > 0) S.out_refresh = out->refresh;
     }
 }
 static void output_scale(void *data, struct wl_output *o, int32_t factor) {
@@ -669,7 +672,7 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     S.cfg_pos = pos; S.cfg_size = size;
     S.mt = mt; S.ml = ml; S.mr = mr; S.mb = mb;
     S.exclusive = exclusive; S.layer_kind = layer;
-    S.out_w = 0; S.out_h = 0; S.out_scale = 1;
+    S.out_w = 0; S.out_h = 0; S.out_scale = 1; S.out_refresh = 60000;
     snprintf(S.font, sizeof(S.font), "%s", "JetBrainsMono Nerd Font Propo");
     snprintf(S.popup_font, sizeof(S.popup_font), "%s", S.font);
     S.font_px = 16.0;
@@ -857,6 +860,14 @@ int bb_next_event(struct bb_event *out) {
 
 int bb_bar_width(void) { return S.bar_w > 0 ? S.bar_w : S.cfg_size; }
 int bb_bar_height(void) { return S.bar_h > 0 ? S.bar_h : (S.out_h > 0 ? S.out_h : 1080); }
+int bb_frame_ns(void) {
+    int mhz = S.out_refresh > 0 ? S.out_refresh : 60000;
+    long long ns = 1000000000000LL / mhz;
+    if (ns < 4000000LL) ns = 4000000LL;
+    if (ns > 16666667LL) ns = 16666667LL;
+    return (int)ns;
+}
+
 int bb_screen_width(void) { return S.out_w > 0 ? S.out_w : 1920; }
 int bb_screen_height(void) { return S.out_h > 0 ? S.out_h : 1080; }
 
