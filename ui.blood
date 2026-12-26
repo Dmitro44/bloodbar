@@ -661,8 +661,10 @@ fn draw_toggle(app: App, pw: i32, row_y: i32, muted: bool, id: i32) needs { Wayl
     let cx = pw - 98
     let cy = row_y + 4
     let border = if muted { cfg.error } else { cfg.muted }
-    draw_rect(cx, cy, 14, 14, border)
-    draw_rect(cx + 1, cy + 1, 12, 12, cfg.popup_bg)
+    draw_rect(cx, cy, 14, 1, border)
+    draw_rect(cx, cy + 13, 14, 1, border)
+    draw_rect(cx, cy, 1, 14, border)
+    draw_rect(cx + 13, cy, 1, 14, border)
     if muted {
         draw_rect(cx + 3, cy + 3, 8, 8, cfg.error)
     }
@@ -898,8 +900,11 @@ pub fn draw_popup(mut app: App) needs { Wayland } {
     if pw <= 0 || ph <= 0 { return }
     Wayland.bb_popup_progress(ease_u64(app.popup_p).to_i32())
     Wayland.bb_begin_popup(0)
-    draw_rect(0, 0, pw, ph, cfg.popup_border)
-    draw_rect(1, 1, pw - 2, ph - 2, cfg.popup_bg)
+    draw_rect(0, 0, pw, ph, cfg.popup_bg)
+    draw_rect(0, 0, pw, 1, cfg.popup_border)
+    draw_rect(0, ph - 1, pw, 1, cfg.popup_border)
+    draw_rect(0, 0, 1, ph, cfg.popup_border)
+    draw_rect(pw - 1, 0, 1, ph, cfg.popup_border)
     if app.popup == 1 {
         draw_popup_audio(mut app, pw, ph)
     } else if app.popup == 2 {
