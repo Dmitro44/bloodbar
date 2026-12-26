@@ -123,7 +123,7 @@ fn module_v_height(app: App, name: str) -> i32 needs { Wayland } {
     if name == "clock" { return clock_v_height(app) }
     if name == "system-expander" {
         let header_h = lh + pad * 2
-        let child_h = lh + 15 + pad * 2
+        let child_h = lh + 19 + pad
         let total = child_h * 3
         return header_h + ((total * drawer_eased_for(app, 30).to_i32()) / 1000)
     }
@@ -137,7 +137,7 @@ fn module_v_height(app: App, name: str) -> i32 needs { Wayland } {
     }
     if name == "system" { return lh * 6 + pad * 2 }
     if name == "backlight" || name == "volume.sink" || name == "volume.source" || name == "battery" || name == "cpu" || name == "memory" || name == "temperature" {
-        return lh + 15 + pad * 2
+        return lh + 19 + pad
     }
     0
 }
@@ -248,7 +248,7 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         let lh = line_h(app)
         let pad = cfg.padding
         let header_h = lh + pad * 2
-        let child_h = lh + 15 + pad * 2
+        let child_h = lh + 19 + pad
         draw_text(x, y, w, header_h, "󰍹", cfg.font_size, cfg.fg, 1, false)
         let eased = drawer_eased_for(app, 30)
         if eased > 0 {
@@ -314,8 +314,8 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         return
     }
     // Two-line metric cell: value on top, icon below.
-    let top = y + pad
-    let bot = y + pad + 15
+    let top = y + pad / 2
+    let bot = top + 19
     let col = module_color(app, name)
     if name == "backlight" {
         draw_text(x, top, w, lh, "${app.backlight}", cfg.font_size, col, 1, false)
