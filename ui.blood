@@ -852,11 +852,14 @@ fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
         }
     }
     let fy = ph - 36
-    hover_bg(app, 250, 8, fy + 1, pw - 16, 33)
     draw_rect(0, fy, pw, 1, hairline(cfg))
+    let (tw, th) = measure_popup(12, false, "Clear all")
+    let tx = pw - 16 - tw
+    let ty = fy + 15 - th / 2
+    hover_bg(app, 250, tx - 6, ty - 4, tw + 12, th + 8)
     let clr = if app.notifs.len() > 0 { cfg.accent } else { cfg.muted }
     draw_text(pw - 92, fy + 2, 76, 26, "Clear all", 12, clr, 2, false)
-    hit(8, fy, pw - 16, 34, 250)
+    hit(tx - 6, ty - 4, tw + 12, th + 8, 250)
 }
 
 fn draw_popup_menu(app: App, pw: i32, ph: i32) needs { Wayland } {
@@ -1086,6 +1089,11 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
     }
     if kind == 15 {
         refresh_backlight(mut app)
+        return
+    }
+    if kind == 16 {
+        refresh_notifs(mut app)
+        if app.popup == 3 { sync_popup_size(mut app) }
         return
     }
     if surf == 0 {
@@ -1336,15 +1344,9 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             if id == 200 {
                 close_popup(mut app)
             } else if id == 250 {
-                let maxid: i64 = 0
-                for n in app.notifs {
-                    if n.id > maxid { maxid = n.id }
-                }
-                if maxid > app.notif_cleared_id { app.notif_cleared_id = maxid }
-                Wayland.bb_notif_cleared_save(app.notif_cleared_id)
+                notif_clear_all()
                 app.notifs = Vec.new()
                 app.notif_scroll = 0
-                spawn("makoctl dismiss --all >/dev/null 2>&1")
                 sync_popup_size(mut app)
             }
         } else if app.popup == 5 {

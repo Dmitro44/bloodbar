@@ -33,7 +33,6 @@ pub struct App {
     pub popup_close_at: u64
     pub audio_refresh_at: u64
     pub audio_ignore_until: u64
-    pub notif_cleared_id: i64
     pub tray_menu_rows: i32
     pub popup_hover_id: i32
     pub notif_scroll: i32
@@ -104,7 +103,6 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         popup_close_at: 0
         audio_refresh_at: 0
         audio_ignore_until: 0
-        notif_cleared_id: 0
         tray_menu_rows: 0
         popup_hover_id: 0
         notif_scroll: 0
@@ -534,52 +532,19 @@ pub fn refresh_wifi(mut app: App) needs { std.sys.Process, std.sys.Env } {
     if app.wifi_scroll > max_scroll { app.wifi_scroll = max_scroll }
 }
 
-priv fn parse_notifs(json: str) -> Vec<NotifInfo> {
+pub fn refresh_notifs(mut app: App) needs { Wayland } {
     let out: Vec<NotifInfo> = []
-    let pos: u64 = 0
-    loop {
-        let idpos = match find_from_opt(json, "\"id\":", pos) {
-            .Some(p) => p
-            .None => break
+    if notif_builtin() {
+        let n = notif_count()
+        for i in 0..n {
+            out.push(NotifInfo {
+                id: notif_id(i)
+                summary: notif_summary(i)
+                body: notif_body(i)
+            })
         }
-        let dstart = idpos + 5
-        while dstart < json.len() && (json.byte(dstart) == ' ' || json.byte(dstart) == '\n' || json.byte(dstart) == '\t' || json.byte(dstart) == '\r') { dstart += 1 }
-        let (idn, _) = digits_at(json, dstart)
-        let ssum = match find_from_opt(json, "\"summary\":", idpos) {
-            .Some(p) => p
-            .None => break
-        }
-        let summary = json_string_after(json, ssum + 10).trim().clone()
-        let bpos = match find_from_opt(json, "\"body\":", ssum) {
-            .Some(p) => p
-            .None => json.len()
-        }
-        let body = if bpos < json.len() { json_string_after(json, bpos + 7).trim().clone() } else { "" }
-        if !summary.is_empty() || !body.is_empty() {
-            out.push(NotifInfo { id: idn, summary, body })
-        }
-        if out.len() >= 64 { break }
-        pos = if bpos < json.len() { bpos + 7 } else { json.len() }
-        if pos >= json.len() { break }
     }
-    out
-}
-
-pub fn refresh_notifs(mut app: App) needs { std.sys.Process, std.sys.Env } {
-    let active = sh_try("makoctl list -j 2>/dev/null")
-    let mut_use = parse_notifs(active)
-    if mut_use.len() == 0 {
-        let hist = sh_try("makoctl history -j 2>/dev/null")
-        let all = parse_notifs(hist)
-        let kept: Vec<NotifInfo> = []
-        for n in all {
-            if n.id > app.notif_cleared_id {
-                kept.push(n.clone())
-            }
-        }
-        mut_use = kept
-    }
-    app.notifs = mut_use
+    app.notifs = out
     let total = app.notifs.len().to_i32()
     let max_scroll = if total > 6 { total - 6 } else { 0 }
     if app.notif_scroll > max_scroll { app.notif_scroll = max_scroll }

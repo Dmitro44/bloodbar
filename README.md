@@ -11,7 +11,7 @@
 - Blood 0.0.23 (`export PATH="$HOME/.blood/bin:$PATH"`)
 - Clang, `wayland-client`, `cairo`, `pangocairo`, `pango`, `glib-2.0`, `gobject-2.0`, `harfbuzz`
 - Композитор с `zwlr_layer_shell_v1` (niri 26.04)
-- Утилиты для модулей: `wpctl` (PipeWire), `nmcli` (NetworkManager), `makoctl` (mako), `brightnessctl`, `niri`
+- Утилиты для модулей: `wpctl` (PipeWire), `nmcli` (NetworkManager), `brightnessctl`, `niri`; `libudev` (яркость), `libdbus` (tray и встроенные уведомления), `libpulse` (аудио)
 - Шрифт `JetBrainsMono Nerd Font Propo`
 
 ```sh
@@ -73,7 +73,7 @@ Hot reload: `config.toml` опрашивается раз в секунду. П�
 | `volume.sink` / `volume.source` | Громкость/мьют через `wpctl`; hover — аудио-попап (центрируется между иконками звука и микрофона, отключается `popup = false`); левый клик — `click` из `[volume.sink]`/`[volume.source]` (по умолчанию `pavucontrol`); правый клик — mute; при `scroll = true` колесо мыши меняет громкость на `scroll_step`% (по умолчанию 5%) |
 | `battery` | Заряд/статус из `/sys/class/power_supply/BAT*` |
 | `language` | Раскладка niri (`US`/`RU`), клик переключает следующую |
-| `notifications` | Колокольчик; hover/клик — история уведомлений mako (отключается `[notifications] popup = false`) |
+| `notifications` | Колокольчик; hover/клик — встроенный `org.freedesktop.Notifications` daemon (если имя свободно; до 64 уведомлений, окно 6 строк со скроллом), `Clear all` очищает список и шлёт `NotificationClosed` (отключается `[notifications] popup = false`) |
 
 В вертикальном баре текст и иконка/единица метрики рисуются на отдельных строках (например `57` и `󰕾`, `50` и `℃`), знаки `%` в вертикальном режиме не рисуются, чтобы бар оставался узким (38 px). В горизонтальном баре значения и иконки идут в одну строку со знаком `%`.
 
@@ -83,7 +83,7 @@ Hot reload: `config.toml` опрашивается раз в секунду. П�
 - **Audio**: слайдеры Output (sink) и Mic (source), переключатели Mute/Unmuted, текстовая кнопка `Mixer` (`[volume.sink] click`; если пусто — скрыта). Клик и перетаскивание по слайдеру вызывают `wpctl set-volume`, mute — `wpctl set-mute`. Правый клик по модулю на баре тоже переключает mute.
 - **Wi-Fi** (`network`): статус подключения и список сетей `nmcli device wifi list` (парсится до 64), окно фиксированной высоты ровно на 9 строк — попап не меняет размер при обновлении/рескане списка. Если сетей больше 9, список прокручивается колесом мыши, справа тонкий индикатор прокрутки. В шапке есть иконка обновления (круговая стрелка, как reload в браузере) — запускает `nmcli device wifi rescan` и перечитывает список. Активная сеть подсвечена. Клик по сети запускает `nmcli device wifi connect <ssid>` (для сетей с сохранённым профилем/открытых; ввод пароля в попапе пока не реализован).
 - **Brightness** (`backlight`): заголовок `Brightness`, текущее значение в процентах и тонкий слайдер; клик/перетаскивание по слайдеру вызывают `brightnessctl set <pct>%`, значение на баре и в попапе обновляется сразу (оптимистично). Колесо на иконке бара при `scroll = true` меняет яркость на `scroll_step`%.
-- **Notifications** (`notifications`): активные уведомления `makoctl list -j`, если нет — история `makoctl history -j`; в попапе видно до 6 строк, остальные (парсится до 64) прокручиваются колесом мыши, справа тонкий индикатор прокрутки. Кнопка `Clear all` (`makoctl dismiss --all` + watermark). При изменении числа записей попап меняет высоту.
+- **Notifications** (`notifications`): bloodbar сам поднимает стандартный D-Bus сервис `org.freedesktop.Notifications` (`Notify`, `CloseNotification`, `GetCapabilities`, `GetServerInformation`, сигналы `NotificationClosed`/`ActionInvoked`), поэтому mako/dunst/swaync не нужны. Хранит до 64 последних уведомлений в памяти, в попапе видно до 6 строк, остальные прокручиваются колесом мыши (справа индикатор прокрутки); новые уведомления приходят событием сразу. Кнопка `Clear all` очищает встроенный список и рассылает `NotificationClosed`. Если имя `org.freedesktop.Notifications` уже занято другим демоном, bloodbar пишет предупреждение в stderr и не показывает уведомления (второй notification daemon одновременно не работает).
 
 Поведение:
 
@@ -97,13 +97,14 @@ Hot reload: `config.toml` опрашивается раз в секунду. П�
 ```
 main.blood          цикл событий, hot reload, таймеры, анимации
 config.blood        Config, парсинг TOML, цвета
-modules.blood       сбор данных модулей (niri, wpctl, nmcli, mako, sysfs/procfs)
+modules.blood       сбор данных модулей (niri, wpctl, nmcli, sysfs/procfs, встроенные уведомления)
 ui.blood            layout бара, отрисовка модулей/попапов, обработка ввода
 wayland.blood       FFI-обёртки над C-хостом (extern service Wayland)
 config_tests.blood  тесты парсера конфига
 modules_tests.blood тесты парсеров модулей
 c/bar.c             Wayland layer-shell + Cairo/Pango + wl_shm + pointer
 c/tray.c            StatusNotifierWatcher/Host, иконки SNI (IconPixmap/PNG), клики tray
+c/notif.c           встроенный org.freedesktop.Notifications daemon (DBus)
 c/wlr-layer-shell-* сгенерированные wayland-scanner протоколы layer-shell
 c/xdg_stub.c        заглушка xdg_popup_interface для линковки
 config.toml         пример конфига под текущие модули waybar
@@ -144,6 +145,6 @@ config.toml         пример конфига под текущие модул
 - Несколько выходов: размер экрана берётся из последнего `wl_output` с mode/scale; бар создаётся без привязки к конкретному output (композитор выбирает сам), позиционирование попапа считает один логический экран. Дробный scale не тестировался.
 - Настройка стилей только через TOML (CSS waybar не парсится); закруглённых углов/теней нет по дизайну (как в текущем waybar style.css). Настраиваются `click` для `volume.sink`/`volume.source`/`system-icon`, `scroll` для `volume.sink`/`volume.source`/`backlight` и `popup` для `network`/`volume.*`/`notifications`/`backlight`/`tray-expander`; остальные действия встроены.
 - Смена размера попапа (после загрузки списка сетей/уведомлений) происходит без отдельной анимации высоты — поверхность пересоздаётся сразу нужного размера.
-- Уведомления читаются через mako (`makoctl`), собственного notification daemon нет; история mako не очищается кнопкой (кнопка делает `makoctl dismiss --all` для активных).
+- Встроенный notification daemon держит историю в памяти до перезапуска и не показывает on-screen тосты; если `org.freedesktop.Notifications` занят другим демоном (mako/dunst/swaync), уведомления в bloodbar отключаются до освобождения имени и перезапуска бара.
 - Wi-Fi подключение к новой WPA-сети без сохранённого профиля может не сработать (нет ввода пароля/агента).
 - Нет авто-start в niri (по условию задачи); для постоянного использования добавить запуск `bloodbar` в конфиг niri или systemd user unit вручную.

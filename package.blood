@@ -8,7 +8,7 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["bb_*"]
         linux: Link {
-            c_sources: ["c/bar.c", "c/tray.c", "c/wlr-layer-shell-unstable-v1-protocol.c", "c/ext-background-effect-v1-protocol.c", "c/xdg_stub.c"]
+            c_sources: ["c/bar.c", "c/tray.c", "c/notif.c", "c/wlr-layer-shell-unstable-v1-protocol.c", "c/ext-background-effect-v1-protocol.c", "c/xdg_stub.c"]
             include_dirs: ["c"]
             c_flags: [
                 "-std=c23", "-O2", "-Wall", "-Wextra",

@@ -140,6 +140,11 @@ struct bb_state {
 
 static struct bb_state S;
 
+int bb_notif_init(void);
+int bb_notif_fd(void);
+void bb_notif_dispatch(void);
+int bb_notif_take_changed(void);
+
 int bb_tray_init(void);
 int bb_tray_fd(void);
 void bb_tray_dispatch(void);
@@ -147,32 +152,6 @@ int bb_tray_take_changed(void);
 int bb_tray_count(void);
 int bb_tray_icon(int idx, int x, int y, int size, void *cr);
 int bb_tray_click(int idx, int right);
-
-static void notif_state_path(char *out, size_t cap) {
-    const char *rt = getenv("XDG_RUNTIME_DIR");
-    if (rt && *rt) snprintf(out, cap, "%s/bloodbar-notif-cleared", rt);
-    else snprintf(out, cap, "/tmp/bloodbar-notif-cleared-%d", (int)getuid());
-}
-
-long long bb_notif_cleared_load(void) {
-    char path[512];
-    notif_state_path(path, sizeof(path));
-    FILE *f = fopen(path, "r");
-    if (!f) return 0;
-    long long v = 0;
-    if (fscanf(f, "%lld", &v) != 1) v = 0;
-    fclose(f);
-    return v > 0 ? v : 0;
-}
-
-void bb_notif_cleared_save(long long id) {
-    char path[512];
-    notif_state_path(path, sizeof(path));
-    FILE *f = fopen(path, "w");
-    if (!f) return;
-    fprintf(f, "%lld\n", id);
-    fclose(f);
-}
 
 int bb_tray_draw(int idx, int x, int y, int size) {
     if (!S.cr) return 0;
@@ -704,6 +683,7 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     niri_events_init();
     audio_watch_init();
     udev_watch_init();
+    bb_notif_init();
     return 1;
 }
 
@@ -727,8 +707,8 @@ int bb_wait(int timeout_ms) {
         if (wl_display_dispatch_pending(S.dpy) < 0) return -1;
     }
     wl_display_flush(S.dpy);
-    struct pollfd pfds[5];
-    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1;
+    struct pollfd pfds[6];
+    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1, idx_notif = -1;
     int nfds = 0;
     pfds[nfds].fd = wl_display_get_fd(S.dpy);
     pfds[nfds].events = POLLIN;
@@ -763,6 +743,14 @@ int bb_wait(int timeout_ms) {
         pfds[nfds].revents = 0;
         nfds++;
     }
+    int nfd = bb_notif_fd();
+    if (nfd >= 0) {
+        idx_notif = nfds;
+        pfds[nfds].fd = nfd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
+    }
     int pr = poll(pfds, (nfds_t)nfds, timeout_ms);
     if (pr > 0 && (pfds[0].revents & POLLIN)) {
         if (wl_display_read_events(S.dpy) < 0) { wl_display_cancel_read(S.dpy); return -1; }
@@ -789,6 +777,10 @@ int bb_wait(int timeout_ms) {
         }
         if (got) emit(15, 0, 0, 0, 0, 0);
     }
+    if (idx_notif >= 0 && (pfds[idx_notif].revents & (POLLIN | POLLERR | POLLHUP))) {
+        bb_notif_dispatch();
+    }
+    if (bb_notif_take_changed()) emit(16, 0, 0, 0, 0, 0);
     flush_pointer_leave();
     if (bb_tray_take_changed()) emit(10, 0, 0, 0, 0, 0);
     return pr;
