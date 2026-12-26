@@ -1066,6 +1066,9 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
                 let step = scroll_step(app.cfg, "backlight")
                 let d = if e.value > 0 { "${step}%-" } else { "${step}%+" }
                 spawn("brightnessctl set ${d} >/dev/null 2>&1")
+                // Optimistic update for instant bar feedback; periodic refresh corrects rounding.
+                let nl = if e.value > 0 { app.backlight - step } else { app.backlight + step }
+                app.backlight = if nl < 0 { 0 } else if nl > 100 { 100 } else { nl }
             } else if id == 17 && scroll_enabled(app.cfg, "volume.sink") {
                 let step = scroll_step(app.cfg, "volume.sink")
                 let p = if e.value > 0 { app.sink_vol - step } else { app.sink_vol + step }
