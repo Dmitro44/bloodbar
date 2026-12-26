@@ -830,10 +830,6 @@ fn volume_click_for(app: App, name: str) -> str {
 }
 
 fn system_click_for(app: App) -> str {
-    match app.cfg.mod_clicks.lookup_str("system-expander") {
-        .Some(c) => return c
-        .None => {}
-    }
     match app.cfg.mod_clicks.lookup_str("system-icon") {
         .Some(c) => c
         .None => app.cfg.system_click.clone()
@@ -1543,7 +1539,18 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             }
             return
         }
-        if id == 12 || id == 30 {
+        if id == 30 {
+            match app.cfg.mod_clicks.lookup_str("system-expander") {
+                .Some(c) => {
+                    if !c.is_empty() {
+                        spawn(c)
+                    }
+                    return
+                }
+                .None => {}
+            }
+        }
+        if id == 12 {
             let cmd = system_click_for(app)
             if !cmd.is_empty() {
                 spawn(cmd)
