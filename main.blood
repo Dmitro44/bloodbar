@@ -51,6 +51,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
     let last_net = t0
     let last_cfg = t0
     let last_popup = t0
+    let last_weather = t0
     let dirty = true
 
     loop {
@@ -134,6 +135,13 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             last_net = now
             dirty = true
         }
+        if now - last_weather >= 200_000_000 {
+            last_weather = now
+            if refresh_weather(mut app) {
+                if app.popup == 7 { sync_popup_size(mut app) }
+                dirty = true
+            }
+        }
         if !animating && app.popup != 0 && now - last_popup >= 1_000_000_000 {
             last_popup = now
             if app.popup == 2 {
@@ -161,7 +169,14 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                             let old_ex = app.cfg.exclusive
                             let old_layer = app.cfg.layer
                             let old_pw = app.cfg.popup_width
+                            let old_wloc = app.cfg.weather_location
+                            let old_wint = app.cfg.weather_interval
                             app.cfg = nc
+                            if old_wloc != app.cfg.weather_location {
+                                weather_reset(mut app)
+                            } else if old_wint != app.cfg.weather_interval {
+                                app.weather_next_at = 0
+                            }
                             app.cfg_text = newtext
                             set_font(app.cfg.font)
                             set_popup_font(app.cfg.popup_font)

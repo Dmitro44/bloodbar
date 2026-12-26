@@ -186,6 +186,56 @@ fn source_icon(app: App) -> str {
     if app.src_muted { "󰍭" } else { "󰍬" }
 }
 
+fn weather_icon_of(code: i32, is_day: bool) -> str {
+    if code == 0 || code == 1 {
+        if is_day { "󰖙" } else { "󰖔" }
+    } else if code == 2 {
+        if is_day { "󰖕" } else { "󰼱" }
+    } else if code == 3 {
+        "󰖐"
+    } else if code == 45 || code == 48 {
+        "󰖑"
+    } else if code == 65 || code == 67 || code == 82 {
+        "󰖖"
+    } else if code >= 51 && code <= 57 || code == 61 || code == 63 || code == 66 || code == 80 || code == 81 {
+        "󰖗"
+    } else if code >= 71 && code <= 77 || code == 85 || code == 86 {
+        "󰖘"
+    } else if code >= 95 {
+        "󰖓"
+    } else {
+        "󰖐"
+    }
+}
+
+fn weather_icon(app: App) -> str {
+    if !app.weather_ok { return "󰖐" }
+    weather_icon_of(app.weather_code, app.weather_is_day)
+}
+
+fn weather_temp_text(app: App) -> str {
+    if app.weather_ok { "${app.weather_temp}°" } else { "--°" }
+}
+
+fn weather_condition(code: i32) -> str {
+    if code == 0 { "Clear sky" } else if code == 1 { "Mainly clear" } else if code == 2 { "Partly cloudy" } else if code == 3 { "Overcast" } else if code == 45 || code == 48 { "Fog" } else if code >= 51 && code <= 57 { "Drizzle" } else if code == 61 || code == 63 || code == 66 || code == 80 || code == 81 { "Rain" } else if code == 65 || code == 67 || code == 82 { "Heavy rain" } else if code >= 71 && code <= 77 { "Snow" } else if code == 85 || code == 86 { "Snow showers" } else if code >= 95 { "Thunderstorm" } else { "Unknown" }
+}
+
+fn weather_wind_label(deg: i32) -> str {
+    let dirs: [str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    let d = ((deg % 360) + 360) % 360
+    let idx = ((d + 22) / 45) % 8
+    dirs[idx.to_u64()].clone()
+}
+
+fn weather_day_label(day: WeatherDay, i: i32) -> str {
+    if i == 0 { return "Today" }
+    let labels: [str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    let offset = cal_first_weekday(day.y, day.m)
+    let idx = (offset + day.d - 1) % 7
+    labels[idx.to_u64()].clone()
+}
+
 fn module_text_h(app: App, name: str) -> str needs { Wayland } {
     if name == "clock" { return app.clock_line.clone() }
     if name == "date" { return "${app.clock_d}.${app.clock_mo}" }
@@ -207,6 +257,7 @@ fn module_text_h(app: App, name: str) -> str needs { Wayland } {
     if name == "temperature" { return "${app.temp}℃" }
     if name == "system" { return "󰍛 ${app.cpu}% 󰾆 ${app.mem}% ${app.temp}℃" }
     if name == "system-icon" { return "󰍹" }
+    if name == "weather" { return "${weather_temp_text(app)} ${weather_icon(app)}" }
     ""
 }
 
@@ -237,7 +288,7 @@ fn module_v_height(app: App, name: str) -> i32 needs { Wayland } {
         let lg = mod_line_gap(cfg, "system", 0)
         return lh * 6 + lg * 5 + mod_pad(cfg, "system") * 2
     }
-    if name == "backlight" || name == "volume.sink" || name == "volume.source" || name == "battery" || name == "cpu" || name == "memory" || name == "temperature" {
+    if name == "backlight" || name == "volume.sink" || name == "volume.source" || name == "battery" || name == "cpu" || name == "memory" || name == "temperature" || name == "weather" {
         return mod_line_h(app, name) + metric_step(app, name) + mod_pad(cfg, name)
     }
     0
@@ -298,6 +349,7 @@ fn module_color(app: App, name: str) -> u32 {
     if s.color != 0 { return s.color }
     if name == "clock" { return cfg.fg }
     if name == "date" { return cfg.accent }
+    if name == "weather" && !app.weather_ok { return cfg.muted }
     if name == "network" && app.net_kind == 0 { return cfg.error }
     if name == "volume.sink" && app.sink_muted { return cfg.muted }
     if name == "volume.source" && app.src_muted { return cfg.muted }
@@ -309,6 +361,7 @@ fn module_color(app: App, name: str) -> u32 {
 
 fn module_hit_id(name: str) -> i32 {
     if name == "date" { return 22 }
+    if name == "weather" { return 23 }
     if name == "language" { return 20 }
     if name == "network" { return 11 }
     if name == "notifications" { return 21 }
@@ -466,6 +519,9 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
     } else if name == "temperature" {
         draw_text(x, top, w, lh, "${app.temp}", size, col, 1, false)
         draw_text(x, bot, w, lh, "℃", size, col, 1, false)
+    } else if name == "weather" {
+        draw_text(x, top, w, lh, weather_temp_text(app), size, col, 1, false)
+        draw_text(x, bot, w, lh, weather_icon(app), size, col, 1, false)
     }
 }
 
@@ -655,6 +711,10 @@ fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
     }
     if kind == 5 { return 112 }
     if kind == 6 { return 84 + cal_weeks(app.cal_y, app.cal_m) * 34 }
+    if kind == 7 {
+        if !app.weather_ok { return 112 }
+        return 272 + app.weather_days.len().to_i32() * 32
+    }
     if kind == 4 {
         let mut_h: i32 = 44 + 8
         if Wayland.bb_tray_menu_depth() > 0 { mut_h += 28 }
@@ -734,7 +794,7 @@ fn scroll_step(cfg: Config, name: str) -> i32 {
 }
 
 fn popup_module(id: i32) -> str {
-    if id == 11 { "network" } else if id == 17 { "volume.sink" } else if id == 18 { "volume.source" } else if id == 21 { "notifications" } else if id == 16 { "backlight" } else if id == 22 { "date" } else { "" }
+    if id == 11 { "network" } else if id == 17 { "volume.sink" } else if id == 18 { "volume.source" } else if id == 21 { "notifications" } else if id == 16 { "backlight" } else if id == 22 { "date" } else if id == 23 { "weather" } else { "" }
 }
 
 fn volume_click_for(app: App, name: str) -> str {
@@ -995,6 +1055,65 @@ fn draw_popup_calendar(app: App, pw: i32, ph: i32) needs { Wayland } {
     }
 }
 
+fn draw_weather_metric(app: App, label: str, value: str, x: i32, y: i32, w: i32) needs { Wayland } {
+    let cfg = app.cfg
+    draw_text(x, y, w, 14, label, 10, cfg.muted, 0, false)
+    draw_text(x, y + 16, w, 18, value, 12, popup_fg_of(app), 0, true)
+}
+
+fn draw_popup_weather(app: App, pw: i32, ph: i32) needs { Wayland } {
+    let cfg = app.cfg
+    let _ = ph
+    draw_text(16, 10, pw - 128, 26, "Weather", 16, popup_fg_of(app), 0, true)
+    if !app.weather_city.is_empty() {
+        draw_text(pw - 112, 10, 96, 26, trunc(app.weather_city, 16), 12, cfg.muted, 2, false)
+    }
+    draw_rect(0, 44, pw, 1, hairline(cfg))
+    if !app.weather_ok {
+        let msg = if app.weather_loading { "Loading weather..." } else { "Weather unavailable" }
+        draw_text(16, 62, pw - 32, 26, msg, 13, cfg.muted, 1, false)
+        return
+    }
+    draw_text(16, 54, pw - 116, 46, "${app.weather_temp}°", 36, popup_fg_of(app), 0, true)
+    draw_icon(pw - 92, 52, 72, 52, weather_icon(app), 44, cfg.accent, 1)
+    draw_text(16, 104, pw - 32, 20, weather_condition(app.weather_code), 15, popup_fg_of(app), 0, true)
+    draw_text(16, 126, pw - 32, 18, "Feels like ${app.weather_feels}°", 12, cfg.muted, 0, false)
+    draw_rect(0, 154, pw, 1, hairline(cfg))
+
+    let margin: i32 = 16
+    let col_w = (pw - margin * 2) / 3
+    let gy: i32 = 164
+    let pval = if app.weather_precip >= 0 { "${app.weather_precip}%" } else { "--" }
+    let srise = if app.weather_sunrise.is_empty() { "--" } else { app.weather_sunrise.clone() }
+    let sset = if app.weather_sunset.is_empty() { "--" } else { app.weather_sunset.clone() }
+    draw_weather_metric(app, "HUMIDITY", "${app.weather_humidity}%", margin, gy, col_w)
+    draw_weather_metric(app, "WIND", "${weather_wind_label(app.weather_wind_dir)} ${app.weather_wind} km/h", margin + col_w, gy, col_w)
+    draw_weather_metric(app, "RAIN", pval, margin + col_w * 2, gy, col_w)
+    draw_weather_metric(app, "PRESSURE", "${app.weather_pressure} hPa", margin, gy + 44, col_w)
+    draw_weather_metric(app, "SUNRISE", srise, margin + col_w, gy + 44, col_w)
+    draw_weather_metric(app, "SUNSET", sset, margin + col_w * 2, gy + 44, col_w)
+    draw_rect(0, 252, pw, 1, hairline(cfg))
+
+    let fy: i32 = 260
+    if app.weather_days.len() == 0 {
+        draw_text(16, fy, pw - 32, 24, "No forecast", 12, cfg.muted, 0, false)
+        return
+    }
+    for i in 0..app.weather_days.len() {
+        let d = app.weather_days[i]
+        let ry = fy + i.to_i32() * 32
+        let today = i == 0
+        let lcol = if today { cfg.accent } else { popup_fg_of(app) }
+        draw_text(16, ry, 48, 32, weather_day_label(d, i.to_i32()), 12, lcol, 0, today)
+        draw_icon(66, ry, 26, 32, weather_icon_of(d.code, true), 18, if today { cfg.accent } else { cfg.muted }, 1)
+        if d.precip >= 0 {
+            draw_text(96, ry, 42, 32, "${d.precip}%", 11, cfg.muted, 0, false)
+        }
+        draw_text(pw - 104, ry, 44, 32, "${d.tmax}°", 13, popup_fg_of(app), 2, true)
+        draw_text(pw - 56, ry, 40, 32, "${d.tmin}°", 13, cfg.muted, 2, false)
+    }
+}
+
 fn draw_popup_menu(app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_popup_header(app, "Menu", pw)
@@ -1053,6 +1172,8 @@ pub fn draw_popup(mut app: App) needs { Wayland } {
         draw_popup_brightness(app, pw, ph)
     } else if app.popup == 6 {
         draw_popup_calendar(app, pw, ph)
+    } else if app.popup == 7 {
+        draw_popup_weather(app, pw, ph)
     }
     Wayland.bb_end()
 }
@@ -1249,7 +1370,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             } else {
                 app.drawer_target = 0
             }
-            let kp: i32 = if id == 11 { 2 } else if id == 17 || id == 18 { 1 } else if id == 21 { 3 } else if id == 16 { 5 } else if id == 22 { 6 } else { 0 }
+            let kp: i32 = if id == 11 { 2 } else if id == 17 || id == 18 { 1 } else if id == 21 { 3 } else if id == 16 { 5 } else if id == 22 { 6 } else if id == 23 { 7 } else { 0 }
             let pname = popup_module(id)
             if kp != 0 && popup_enabled(app.cfg, pname) {
                 if app.popup == kp {
@@ -1370,6 +1491,12 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
         if id == 22 {
             if popup_enabled(app.cfg, "date") {
                 open_popup(mut app, 6, e.x, e.y, false, "date")
+            }
+            return
+        }
+        if id == 23 {
+            if popup_enabled(app.cfg, "weather") {
+                open_popup(mut app, 7, e.x, e.y, false, "weather")
             }
             return
         }

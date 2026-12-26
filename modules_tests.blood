@@ -57,3 +57,43 @@ test "calendar helpers compute month length, first weekday and month shift" {
     assert cal_weeks(2027, 2) == 4
 }
 
+test "weather parsers handle forecast, geocoding and ip location" {
+    let app = App.new(Config.default(), "")
+    let forecast = "{\"current\":{\"temperature_2m\":1.9,\"apparent_temperature\":-1.5,\"is_day\":0,\"weather_code\":3,\"relative_humidity_2m\":84,\"wind_speed_10m\":7.9,\"wind_direction_10m\":210,\"surface_pressure\":1000.5},\"daily\":{\"time\":[\"2026-12-26\",\"2026-12-27\"],\"weather_code\":[3,71],\"temperature_2m_max\":[3.1,1.7],\"temperature_2m_min\":[1.6,0.3],\"sunrise\":[\"2026-12-26T09:27\",\"2026-12-27T09:28\"],\"sunset\":[\"2026-12-26T16:52\",\"2026-12-27T16:53\"],\"precipitation_probability_max\":[0,75]}}"
+    assert parse_weather_forecast(forecast, mut app)
+    assert app.weather_temp == 2
+    assert app.weather_feels == -2
+    assert app.weather_code == 3
+    assert !app.weather_is_day
+    assert app.weather_humidity == 84
+    assert app.weather_wind == 8
+    assert app.weather_wind_dir == 210
+    assert app.weather_pressure == 1001
+    assert app.weather_precip == 0
+    assert app.weather_sunrise == "09:27"
+    assert app.weather_sunset == "16:52"
+    assert app.weather_days.len() == 2
+    assert app.weather_days[0].y == 2026 && app.weather_days[0].m == 12 && app.weather_days[0].d == 26
+    assert app.weather_days[1].code == 71
+    assert app.weather_days[1].tmax == 2 && app.weather_days[1].tmin == 0 && app.weather_days[1].precip == 75
+    assert round_i32_text("-1.5") == -2
+    assert round_i32_text("0.49") == 0
+    assert round_i32_text("0.5") == 1
+
+    let ip = "{\"status\":\"success\",\"country\":\"Belarus\",\"city\":\"Homyel\",\"lat\":52.432,\"lon\":30.9731}"
+    let app2 = App.new(Config.default(), "")
+    assert parse_weather_ip(ip, mut app2)
+    assert app2.weather_lat == "52.432"
+    assert app2.weather_lon == "30.9731"
+    assert app2.weather_city == "Homyel"
+    assert app2.weather_country == "Belarus"
+
+    let geo = "{\"results\":[{\"name\":\"Minsk\",\"latitude\":53.90019,\"longitude\":27.56653,\"country\":\"Belarus\"}]}"
+    let app3 = App.new(Config.default(), "")
+    assert parse_weather_geocode(geo, mut app3)
+    assert app3.weather_lat == "53.90019"
+    assert app3.weather_lon == "27.56653"
+    assert app3.weather_city == "Minsk"
+    assert app3.weather_country == "Belarus"
+    assert !parse_weather_geocode("{\"results\":[]}", mut app3)
+}

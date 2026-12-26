@@ -82,6 +82,8 @@ pub struct Config {
     pub mod_scroll_steps: Map<str, i32>
     pub mod_popups: Map<str, bool>
     pub tray_show_passive: bool
+    pub weather_location: str
+    pub weather_interval: i32
 }
 
 pub fn Config.default() -> Config {
@@ -128,6 +130,8 @@ pub fn Config.default() -> Config {
         mod_scroll_steps: Map.new()
         mod_popups: Map.new()
         tray_show_passive: false
+        weather_location: ""
+        weather_interval: 900
     }
 }
 
@@ -270,6 +274,7 @@ pub fn parse_config(text: str) -> Option<Config> {
     let modules = table_or(doc, "modules")
     let actions = table_or(doc, "actions")
     let tray_cfg = table_or(doc, "tray")
+    let weather_cfg = table_or(doc, "weather")
     let base = Config.default()
     let styles: Map<str, ModuleStyle> = Map.new()
     let popup_styles: Map<str, PopupStyle> = Map.new()
@@ -280,7 +285,7 @@ pub fn parse_config(text: str) -> Option<Config> {
     let known: Vec<str> = [
         "workspaces", "clock", "date", "network", "system-expander", "tray-expander",
         "system", "cpu", "memory", "temperature", "system-icon", "backlight",
-        "volume.sink", "volume.source", "battery", "language", "notifications"
+        "volume.sink", "volume.source", "battery", "language", "notifications", "weather"
     ]
     for name in known {
         if module_table(doc, name) is .Some(t) {
@@ -359,6 +364,11 @@ pub fn parse_config(text: str) -> Option<Config> {
         mod_scroll_steps: scroll_steps
         mod_popups: popups
         tray_show_passive: bool_or(tray_cfg, "show_passive", bool_or(tray_cfg, "show_passive_items", false))
+        weather_location: str_or(weather_cfg, "location", "")
+        weather_interval: {
+            let v = int_or(weather_cfg, "update_interval", 900)
+            if v < 60 { 60 } else if v > 86400 { 86400 } else { v }
+        }
     }
     .Some(cfg)
 }

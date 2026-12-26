@@ -204,3 +204,14 @@ layer = "background"
     assert cfg2.pos == 3
     assert cfg2.layer == 0
 }
+
+test "weather config parses location and clamps update interval" {
+    let cfg = parse_config("[weather]\nlocation = \"Minsk\"\nupdate_interval = 10\npadding = 6\n") ?? Config.default()
+    assert cfg.weather_location == "Minsk"
+    assert cfg.weather_interval == 60
+    let ws = cfg.mod_styles.lookup_str("weather") ?? ModuleStyle.default()
+    assert ws.padding == 6
+    let cfg2 = parse_config("[weather]\nupdate_interval = 999999\n") ?? Config.default()
+    assert cfg2.weather_location == ""
+    assert cfg2.weather_interval == 86400
+}

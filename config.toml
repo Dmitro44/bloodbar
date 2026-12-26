@@ -104,8 +104,13 @@ padding = 6
 [language]
 padding = 6
 
+[weather]
+location = ""          # city name for Open-Meteo geocoding; empty = auto-detect by IP
+update_interval = 900  # seconds between weather updates (60..86400)
+padding = 6
+
 # Per-popup overrides: [notifications.popup], [network.popup], [volume.sink.popup],
-# [volume.source.popup], [backlight.popup], [date.popup], [tray-expander.popup].
+# [volume.source.popup], [backlight.popup], [date.popup], [weather.popup], [tray-expander.popup].
 # Fields: width (px; default style.popup_width), height (0 = auto), rows (visible list rows),
 # background, foreground, border (#RRGGBB/#RRGGBBAA).
 # [notifications.popup]
@@ -123,12 +128,13 @@ padding = 6
 # Supported: workspaces, clock, date, tray-expander (hover drawer with StatusNotifierItem tray icons),
 # network, system-expander (hover drawer with cpu/memory/temperature),
 # system, cpu, memory, temperature, system-icon, backlight, volume.sink, volume.source,
-# battery, language, notifications.
+# battery, language, notifications, weather.
 left = ["workspaces"]
 center = ["clock", "date"]
 right = [
   "tray-expander",
   "network",
+  "weather",
   "system-expander",
   "backlight",
   "volume.sink",
