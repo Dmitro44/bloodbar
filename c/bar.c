@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "ext-background-effect-v1-client-protocol.h"
 
 #define MAX_EVENTS 256
 #define MAX_HITS 128
@@ -69,6 +70,7 @@ struct bb_state {
     struct wl_seat *seat;
     struct wl_pointer *pointer;
     struct zwlr_layer_shell_v1 *layer_shell;
+    struct ext_background_effect_manager_v1 *bg_effect_mgr;
     struct output outputs[MAX_OUTPUTS];
     int noutputs;
     int out_w, out_h, out_scale;
@@ -86,6 +88,7 @@ struct bb_state {
 
     struct wl_surface *popup_surf;
     struct zwlr_layer_surface_v1 *popup_layer;
+    struct ext_background_effect_surface_v1 *popup_bg_effect;
     int popup_w, popup_h;
     int popup_visible;
     int popup_configured;
@@ -280,6 +283,7 @@ static void popup_closed(void *data, struct zwlr_layer_surface_v1 *layer) {
     (void)data;
     if (layer) zwlr_layer_surface_v1_destroy(layer);
     if (S.popup_layer == layer) S.popup_layer = NULL;
+    if (S.popup_bg_effect) { ext_background_effect_surface_v1_destroy(S.popup_bg_effect); S.popup_bg_effect = NULL; }
     if (S.popup_surf) { wl_surface_destroy(S.popup_surf); S.popup_surf = NULL; }
     S.popup_visible = 0;
     S.popup_configured = 0;
@@ -437,6 +441,8 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
         S.shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
     } else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0) {
         S.layer_shell = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, version < 4 ? version : 4);
+    } else if (strcmp(iface, ext_background_effect_manager_v1_interface.name) == 0) {
+        S.bg_effect_mgr = wl_registry_bind(reg, name, &ext_background_effect_manager_v1_interface, 1);
     } else if (strcmp(iface, wl_seat_interface.name) == 0) {
         S.seat = wl_registry_bind(reg, name, &wl_seat_interface, 1);
         wl_seat_add_listener(S.seat, &seat_listener, NULL);
@@ -628,6 +634,9 @@ static int create_popup_shell(void) {
     S.popup_surf = wl_compositor_create_surface(S.comp);
     if (!S.popup_surf) return 0;
     wl_surface_add_listener(S.popup_surf, &surface_listener, NULL);
+    if (S.bg_effect_mgr) {
+        S.popup_bg_effect = ext_background_effect_manager_v1_get_background_effect(S.bg_effect_mgr, S.popup_surf);
+    }
     S.popup_layer = zwlr_layer_shell_v1_get_layer_surface(S.layer_shell, S.popup_surf, NULL,
                                                           (uint32_t)S.layer_kind, "bloodbar-popup");
     if (!S.popup_layer) { wl_surface_destroy(S.popup_surf); S.popup_surf = NULL; return 0; }
@@ -914,6 +923,15 @@ void bb_end(void) {
         }
         if (which == 1 && S.popup_layer && S.popup_w > 0 && S.popup_h > 0) {
             zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)popup_surface_w(), (uint32_t)popup_surface_h());
+        }
+        if (which == 1 && S.popup_bg_effect && S.comp) {
+            // Blur exactly the popup content rect as it slides inside the fixed surface.
+            struct wl_region *reg = wl_compositor_create_region(S.comp);
+            if (reg) {
+                wl_region_add(reg, S.popup_dx, S.popup_dy, S.popup_w, S.popup_h);
+                ext_background_effect_surface_v1_set_blur_region(S.popup_bg_effect, reg);
+                wl_region_destroy(reg);
+            }
         }
         wl_surface_attach(surf, sb->buf, 0, 0);
         wl_surface_damage_buffer(surf, 0, 0, S.draw_w, S.draw_h);
