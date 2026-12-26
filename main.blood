@@ -10,12 +10,18 @@ fn config_path() -> str needs { std.sys.Env, std.sys.Fs } {
         .Some(p) => return p
         .None => {}
     }
-    let local = try { std.sys.Fs.exists("config.toml")? } catch { std.sys.IoError { .. } => false }
-    if local { return "config.toml" }
-    match std.sys.Env.var("HOME") {
-        .Some(h) => "${h}/.config/bloodbar/config.toml"
-        .None => "/home/velebes/.config/bloodbar/config.toml"
+    let home = std.sys.Env.var("HOME") ?? "/home/velebes"
+    let user_path = match std.sys.Env.var("XDG_CONFIG_HOME") {
+        .Some(d) => "${d}/bloodbar/config.toml"
+        .None => "${home}/.config/bloodbar/config.toml"
     }
+    if try { std.sys.Fs.exists(user_path)? } catch { std.sys.IoError { .. } => false } {
+        return user_path
+    }
+    if try { std.sys.Fs.exists("config.toml")? } catch { std.sys.IoError { .. } => false } {
+        return "config.toml"
+    }
+    user_path
 }
 
 fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {

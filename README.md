@@ -25,10 +25,16 @@ blood build --dev       # или blood build
 Конфиг ищется так:
 
 1. `$BLOODBAR_CONFIG`, если задан;
-2. `./config.toml` в текущем каталоге;
-3. `$HOME/.config/bloodbar/config.toml`.
+2. `$XDG_CONFIG_HOME/bloodbar/config.toml` (или `$HOME/.config/bloodbar/config.toml`), если файл существует;
+3. `./config.toml` в текущем каталоге;
+4. иначе используется путь `$HOME/.config/bloodbar/config.toml`.
 
-При необходимости положить конфиг в `~/.config/bloodbar/config.toml` и запускать `./bloodbar` из любого каталога.
+Рабочий конфиг лежит в `~/.config/bloodbar/config.toml` (hot reload следит именно за ним); `config.toml` в репозитории — пример/шаблон для копирования:
+
+```sh
+mkdir -p ~/.config/bloodbar
+cp config.toml ~/.config/bloodbar/config.toml
+```
 
 > Если waybar уже занимает тот же край экрана, его нужно временно остановить (`pkill waybar`) — иначе два layer-shell бара будут делить exclusive zone. В автозапуск niri bloodbar не прописан.
 
