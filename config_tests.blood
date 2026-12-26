@@ -148,6 +148,37 @@ scroll_step = 2
     assert (cfg.mod_scroll_steps.lookup_str("clock") ?? 5) == 5
 }
 
+test "per-popup tables override size, rows and colors" {
+    let text = """
+[notifications.popup]
+width = 360
+height = 300
+rows = 8
+background = "#112233cc"
+foreground = "#ff0000"
+border = "#00ff00"
+
+["volume.sink.popup"]
+width = 280
+rows = 4
+"""
+    let cfg = parse_config(text) ?? Config.default()
+    let ns = cfg.popup_styles.lookup_str("notifications") ?? PopupStyle.default()
+    assert ns.width == 360
+    assert ns.height == 300
+    assert ns.rows == 8
+    assert ns.bg == 0xcc112233
+    assert ns.fg == 0xffff0000
+    assert ns.border == 0xff00ff00
+    let vs = cfg.popup_styles.lookup_str("volume.sink") ?? PopupStyle.default()
+    assert vs.width == 280
+    assert vs.rows == 4
+    let def = cfg.popup_styles.lookup_str("network") ?? PopupStyle.default()
+    assert def.width == 0
+    assert popup_rows_for(cfg, "notifications", 6) == 8
+    assert popup_rows_for(cfg, "network", 9) == 9
+}
+
 test "tray show_passive option parses" {
     let cfg = parse_config("[tray]\nshow_passive = true\n") ?? Config.default()
     assert cfg.tray_show_passive

@@ -42,6 +42,7 @@ pub struct App {
     pub pclick_y: i32
     pub popup_w: i32
     pub popup_h: i32
+    pub popup_owner: str
 
     pub clock_h: str
     pub clock_m: str
@@ -112,6 +113,7 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         pclick_y: 0
         popup_w: 0
         popup_h: 0
+        popup_owner: ""
         clock_h: "--"
         clock_m: "--"
         clock_d: "--"
@@ -528,7 +530,8 @@ pub fn refresh_wifi(mut app: App) needs { std.sys.Process, std.sys.Env } {
     }
     app.wifi = list
     let total = app.wifi.len().to_i32()
-    let max_scroll = if total > 9 { total - 9 } else { 0 }
+    let rows = popup_rows_for(app.cfg, "network", 9)
+    let max_scroll = if total > rows { total - rows } else { 0 }
     if app.wifi_scroll > max_scroll { app.wifi_scroll = max_scroll }
 }
 
@@ -545,7 +548,8 @@ pub fn refresh_notifs(mut app: App) needs { Wayland } {
     }
     app.notifs = out
     let total = app.notifs.len().to_i32()
-    let max_scroll = if total > 6 { total - 6 } else { 0 }
+    let rows = popup_rows_for(app.cfg, "notifications", 6)
+    let max_scroll = if total > rows { total - rows } else { 0 }
     if app.notif_scroll > max_scroll { app.notif_scroll = max_scroll }
 }
 

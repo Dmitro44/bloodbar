@@ -171,6 +171,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                                 let ex2: i32 = if app.cfg.exclusive { 1 } else { 0 }
                                 let _ = Wayland.bb_reconfigure(app.cfg.pos, app.cfg.size, app.cfg.mt, app.cfg.ml, app.cfg.mr, app.cfg.mb, ex2, app.cfg.layer)
                             }
+                            if app.popup != 0 { sync_popup_size(mut app) }
                             std.sys.Stdio.eprintln("bloodbar: config reloaded")
                             dirty = true
                         }

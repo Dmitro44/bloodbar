@@ -610,14 +610,46 @@ pub fn draw_bar(mut app: App) needs { Wayland } {
     Wayland.bb_end()
 }
 
+fn popup_style_of(app: App) -> PopupStyle {
+    match app.cfg.popup_styles.lookup_str(app.popup_owner) {
+        .Some(st) => st
+        .None => PopupStyle.default()
+    }
+}
+
+fn popup_width_for(app: App) -> i32 {
+    let st = popup_style_of(app)
+    let w = if st.width > 0 { st.width } else { app.cfg.popup_width }
+    if w < 160 { 160 } else if w > 1600 { 1600 } else { w }
+}
+
+fn popup_bg_of(app: App) -> u32 {
+    let st = popup_style_of(app)
+    if st.bg != 0 { st.bg } else { app.cfg.popup_bg }
+}
+
+fn popup_fg_of(app: App) -> u32 {
+    let st = popup_style_of(app)
+    if st.fg != 0 { st.fg } else { app.cfg.popup_fg }
+}
+
+fn popup_border_of(app: App) -> u32 {
+    let st = popup_style_of(app)
+    if st.border != 0 { st.border } else { app.cfg.popup_border }
+}
+
 fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
+    let st = popup_style_of(app)
+    if st.height > 0 {
+        return if st.height < 40 { 40 } else if st.height > 2000 { 2000 } else { st.height }
+    }
     if kind == 1 { return 188 }
     if kind == 2 {
-        return 72 + 9 * 32 + 8
+        let rows = popup_rows_for(app.cfg, app.popup_owner, 9)
+        return 72 + rows * 32 + 8
     }
     if kind == 3 {
-        let n = app.notifs.len()
-        let rows: i32 = if n == 0 { 1 } else if n > 6 { 6 } else { n.to_i32() }
+        let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
         return 50 + rows * 46 + 44
     }
     if kind == 5 { return 112 }
@@ -637,7 +669,7 @@ fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
 pub fn sync_popup_size(mut app: App) needs { Wayland } {
     if app.popup == 0 || app.popup_target == 0 { return }
     let nh = popup_height(app, app.popup)
-    let nw = app.cfg.popup_width
+    let nw = popup_width_for(app)
     if nh != app.popup_h || nw != app.popup_w {
         app.popup_w = nw
         app.popup_h = nh
@@ -719,7 +751,7 @@ fn system_click_for(app: App) -> str {
 
 fn draw_popup_header(app: App, title: str, pw: i32) needs { Wayland } {
     let cfg = app.cfg
-    draw_text(16, 10, pw - 72, 26, title, 16, cfg.popup_fg, 0, true)
+    draw_text(16, 10, pw - 72, 26, title, 16, popup_fg_of(app), 0, true)
     draw_rect(0, 44, pw, 1, hairline(cfg))
 }
 
@@ -741,7 +773,7 @@ fn draw_popup_audio(mut app: App, pw: i32, ph: i32) needs { Wayland } {
     app.sink_track_x = 16
     app.sink_track_w = track_w
     app.sink_track_y = 84
-    draw_text(pw - 54, 73, 38, 22, "${app.sink_vol}%", 13, cfg.popup_fg, 2, false)
+    draw_text(pw - 54, 73, 38, 22, "${app.sink_vol}%", 13, popup_fg_of(app), 2, false)
     draw_slider_line(app, app.sink_vol, 16, 84, track_w, 201)
     draw_toggle(app, pw, 50, app.sink_muted, 202)
     draw_rect(0, 112, pw, 1, hairline(cfg))
@@ -750,7 +782,7 @@ fn draw_popup_audio(mut app: App, pw: i32, ph: i32) needs { Wayland } {
     app.src_track_x = 16
     app.src_track_w = track_w
     app.src_track_y = 152
-    draw_text(pw - 54, 141, 38, 22, "${app.src_vol}%", 13, cfg.popup_fg, 2, false)
+    draw_text(pw - 54, 141, 38, 22, "${app.src_vol}%", 13, popup_fg_of(app), 2, false)
     draw_slider_line(app, app.src_vol, 16, 152, track_w, 204)
     draw_toggle(app, pw, 118, app.src_muted, 203)
 }
@@ -760,7 +792,7 @@ fn draw_popup_brightness(app: App, pw: i32, ph: i32) needs { Wayland } {
     let _ = ph
     draw_popup_header(app, "Brightness", pw)
     draw_text(16, 50, pw - 100, 22, "BRIGHTNESS", 12, cfg.muted, 0, false)
-    draw_text(pw - 74, 50, 58, 22, "${app.backlight}%", 13, cfg.popup_fg, 2, false)
+    draw_text(pw - 74, 50, 58, 22, "${app.backlight}%", 13, popup_fg_of(app), 2, false)
     draw_slider_line(app, app.backlight, 16, 84, pw - 32, 206)
 }
 
@@ -769,7 +801,7 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
     let _ = ph
     draw_popup_header(app, "Wi-Fi", pw)
     hover_bg(app, 208, pw - 36, 8, 28, 28)
-    let rcol = if app.popup_hover_id == 208 { cfg.popup_fg } else { cfg.muted }
+    let rcol = if app.popup_hover_id == 208 { popup_fg_of(app) } else { cfg.muted }
     draw_icon(pw - 36, 8, 28, 28, "󰑐", 16, rcol, 1)
     hit(pw - 36, 8, 28, 28, 208)
     let status = if app.net_kind == 1 { "Connected · ${app.net_ssid}" } else if app.net_kind == 2 { "Ethernet · ${app.net_ssid}" } else { "Disconnected" }
@@ -781,10 +813,11 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
         draw_text(16, y, pw - 32, 30, "No networks found", 13, cfg.muted, 0, false)
         return
     }
-    let max_scroll = if total > 9 { total - 9 } else { 0 }
+    let rows = popup_rows_for(app.cfg, app.popup_owner, 9)
+    let max_scroll = if total > rows { total - rows } else { 0 }
     let start = if app.wifi_scroll < 0 { 0 } else if app.wifi_scroll > max_scroll { max_scroll } else { app.wifi_scroll }
     let avail = total - start
-    let count: i32 = if avail > 9 { 9 } else { avail }
+    let count: i32 = if avail > rows { rows } else { avail }
     let su = start.to_u64()
     for i in 0..count.to_u64() {
         let wi = su + i
@@ -801,15 +834,15 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
         } else {
             draw_rect(16, ry + 13, 5, 5, cfg.muted)
         }
-        let col = if w.active { cfg.accent } else { cfg.popup_fg }
+        let col = if w.active { cfg.accent } else { popup_fg_of(app) }
         draw_text(28, ry, pw - 96, 32, trunc(w.ssid, 24), 14, col, 0, w.active)
         draw_text(pw - 66, ry, 50, 32, "${w.signal}%", 12, cfg.muted, 2, false)
         hit(8, ry + 1, pw - 16, 30, 210 + wi.to_i32())
     }
-    if total > 9 {
+    if total > rows {
         let track_y = 72
-        let track_h = 288
-        let thumb_h: i32 = (track_h * 9) / total
+        let track_h = rows * 32
+        let thumb_h: i32 = (track_h * rows) / total
         let th: i32 = if thumb_h < 14 { 14 } else { thumb_h }
         let thumb_y = track_y + ((track_h - th) * start) / max_scroll
         draw_rect(pw - 6, track_y, 2, track_h, hairline(cfg))
@@ -819,7 +852,8 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
 
 fn notif_start(app: App) -> i32 {
     let total = app.notifs.len().to_i32()
-    let max_scroll = if total > 6 { total - 6 } else { 0 }
+    let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
+    let max_scroll = if total > rows { total - rows } else { 0 }
     if app.notif_scroll < 0 { 0 } else if app.notif_scroll > max_scroll { max_scroll } else { app.notif_scroll }
 }
 
@@ -831,29 +865,30 @@ fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
     if total == 0 {
         draw_text(16, 62, pw - 32, 30, "No notifications", 13, cfg.muted, 0, false)
     } else {
+        let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
         let start = notif_start(app)
         let avail = total - start
-        let count: i32 = if avail > 6 { 6 } else { avail }
+        let count: i32 = if avail > rows { rows } else { avail }
         let su = start.to_u64()
         for i in 0..count.to_u64() {
             let nt = app.notifs[su + i]
             let ii = i.to_i32()
             let ry = y + ii * 46
-            draw_text(16, ry + 2, pw - 56, 20, trunc(nt.summary, 24), 14, cfg.popup_fg, 0, true)
+            draw_text(16, ry + 2, pw - 56, 20, trunc(nt.summary, 24), 14, popup_fg_of(app), 0, true)
             draw_text(16, ry + 21, pw - 56, 18, trunc(nt.body, 34), 12, cfg.muted, 0, false)
             let bx = pw - 32
             let by = ry + 11
             hover_bg(app, 300 + ii, bx, by, 24, 24)
-            let xcol = if app.popup_hover_id == 300 + ii { cfg.popup_fg } else { cfg.muted }
+            let xcol = if app.popup_hover_id == 300 + ii { popup_fg_of(app) } else { cfg.muted }
             draw_text(bx, by, 24, 24, "×", 20, xcol, 1, false)
             draw_rect(16, ry + 42, pw - 32, 1, hairline(cfg))
             hit(bx, by, 24, 24, 300 + ii)
         }
-        if total > 6 {
+        if total > rows {
             let track_y = 52
-            let track_h = 274
-            let max_scroll = total - 6
-            let thumb_h: i32 = (track_h * 6) / total
+            let track_h = rows * 46 - 2
+            let max_scroll = total - rows
+            let thumb_h: i32 = (track_h * rows) / total
             let th: i32 = if thumb_h < 14 { 14 } else { thumb_h }
             let thumb_y = track_y + ((track_h - th) * start) / max_scroll
             draw_rect(pw - 6, track_y, 2, track_h, hairline(cfg))
@@ -890,7 +925,7 @@ fn draw_popup_menu(app: App, pw: i32, ph: i32) needs { Wayland } {
         } else {
             let label = tray_menu_label(i)
             if (k & 1) != 0 { hover_bg(app, 500 + i, 8, mut_y, pw - 16, 32) }
-            let col = if (k & 1) != 0 { cfg.popup_fg } else { cfg.muted }
+            let col = if (k & 1) != 0 { popup_fg_of(app) } else { cfg.muted }
             let tw = pw - (if (k & 4) != 0 { 52 } else { 32 })
             draw_text(16, mut_y, tw, 32, trunc(label, 30), 14, col, 0, false)
             if (k & 4) != 0 {
@@ -906,17 +941,17 @@ fn draw_popup_menu(app: App, pw: i32, ph: i32) needs { Wayland } {
 
 pub fn draw_popup(mut app: App) needs { Wayland } {
     if app.popup == 0 { return }
-    let cfg = app.cfg
     let pw = app.popup_w
     let ph = app.popup_h
     if pw <= 0 || ph <= 0 { return }
     Wayland.bb_popup_progress(ease_u64(app.popup_p).to_i32())
     Wayland.bb_begin_popup(0)
-    draw_rect(0, 0, pw, ph, cfg.popup_bg)
-    draw_rect(0, 0, pw, 1, cfg.popup_border)
-    draw_rect(0, ph - 1, pw, 1, cfg.popup_border)
-    draw_rect(0, 0, 1, ph, cfg.popup_border)
-    draw_rect(pw - 1, 0, 1, ph, cfg.popup_border)
+    draw_rect(0, 0, pw, ph, popup_bg_of(app))
+    let pborder = popup_border_of(app)
+    draw_rect(0, 0, pw, 1, pborder)
+    draw_rect(0, ph - 1, pw, 1, pborder)
+    draw_rect(0, 0, 1, ph, pborder)
+    draw_rect(pw - 1, 0, 1, ph, pborder)
     if app.popup == 1 {
         draw_popup_audio(mut app, pw, ph)
     } else if app.popup == 2 {
@@ -957,7 +992,7 @@ pub fn close_popup_now(mut app: App) needs { Wayland } {
     }
 }
 
-pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover: bool) needs { Wayland, std.sys.Process, std.sys.Env } {
+pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover: bool, owner: str) needs { Wayland, std.sys.Process, std.sys.Env } {
     if app.popup == kind {
         if app.popup_target == 0 {
             app.popup_target = 1000
@@ -984,6 +1019,7 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
         app.popup_close_at = 0
         app.hover_popup = false
     }
+    app.popup_owner = owner.clone()
     if kind == 1 {
         refresh_audio(mut app)
     } else if kind == 2 {
@@ -995,7 +1031,7 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
         app.notif_scroll = 0
     }
     let ph = popup_height(app, kind)
-    let pw = app.cfg.popup_width
+    let pw = popup_width_for(app)
     app.popup = kind
     app.hover_popup = by_hover
     app.popup_p = 0
@@ -1129,7 +1165,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 } else {
                     let px = if kp == 1 { (app.sink_cx + app.src_cx) / 2 } else { e.x }
                     let py = if kp == 1 { (app.sink_cy + app.src_cy) / 2 } else { e.y }
-                    open_popup(mut app, kp, px, py, true)
+                    open_popup(mut app, kp, px, py, true, pname.clone())
                 }
             } else if app.popup != 0 && app.hover_popup {
                 close_popup(mut app)
@@ -1169,7 +1205,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                     let cnt = Wayland.bb_tray_menu_open(idx)
                     if cnt > 0 {
                         app.tray_menu_rows = cnt
-                        open_popup(mut app, 4, e.x, e.y, false)
+                        open_popup(mut app, 4, e.x, e.y, false, "tray-expander")
                     } else {
                         let _ = Wayland.bb_tray_activate(idx, 1)
                     }
@@ -1198,7 +1234,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 let cnt = Wayland.bb_tray_menu_open(idx)
                 if cnt > 0 {
                     app.tray_menu_rows = cnt
-                    open_popup(mut app, 4, e.x, e.y, false)
+                    open_popup(mut app, 4, e.x, e.y, false, "tray-expander")
                 }
             }
             return
@@ -1221,19 +1257,19 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
         }
         if id == 11 {
             if popup_enabled(app.cfg, "network") {
-                open_popup(mut app, 2, e.x, e.y, false)
+                open_popup(mut app, 2, e.x, e.y, false, "network")
             }
             return
         }
         if id == 21 {
             if popup_enabled(app.cfg, "notifications") {
-                open_popup(mut app, 3, e.x, e.y, false)
+                open_popup(mut app, 3, e.x, e.y, false, "notifications")
             }
             return
         }
         if id == 16 {
             if popup_enabled(app.cfg, "backlight") {
-                open_popup(mut app, 5, e.x, e.y, false)
+                open_popup(mut app, 5, e.x, e.y, false, "backlight")
             }
             return
         }
@@ -1243,7 +1279,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             if !cmd.is_empty() {
                 spawn(cmd)
             } else if popup_enabled(app.cfg, name) {
-                open_popup(mut app, 1, e.x, e.y, false)
+                open_popup(mut app, 1, e.x, e.y, false, name.clone())
             }
             return
         }
@@ -1271,7 +1307,8 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
         if kind == 4 {
             if app.popup == 2 {
                 let total = app.wifi.len().to_i32()
-                let max_scroll = if total > 9 { total - 9 } else { 0 }
+                let rows = popup_rows_for(app.cfg, app.popup_owner, 9)
+                let max_scroll = if total > rows { total - rows } else { 0 }
                 if e.value > 0 {
                     if app.wifi_scroll < max_scroll { app.wifi_scroll += 1 }
                 } else {
@@ -1279,7 +1316,8 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 }
             } else if app.popup == 3 {
                 let total = app.notifs.len().to_i32()
-                let max_scroll = if total > 6 { total - 6 } else { 0 }
+                let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
+                let max_scroll = if total > rows { total - rows } else { 0 }
                 if e.value > 0 {
                     if app.notif_scroll < max_scroll { app.notif_scroll += 1 }
                 } else {

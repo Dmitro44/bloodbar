@@ -13,6 +13,33 @@ pub fn ModuleStyle.default() -> ModuleStyle {
     ModuleStyle { size: 0, gap: -9999, line_gap: -9999, padding: -9999, color: 0 }
 }
 
+@derive(Copy)
+pub struct PopupStyle {
+    pub width: i32
+    pub height: i32
+    pub rows: i32
+    pub bg: u32
+    pub fg: u32
+    pub border: u32
+}
+
+pub fn PopupStyle.default() -> PopupStyle {
+    PopupStyle { width: 0, height: 0, rows: 0, bg: 0, fg: 0, border: 0 }
+}
+
+pub fn popup_rows_for(cfg: Config, name: str, def: i32) -> i32 {
+    match cfg.popup_styles.lookup_str(name) {
+        .Some(st) => {
+            if st.rows > 0 {
+                if st.rows < 1 { 1 } else if st.rows > 32 { 32 } else { st.rows }
+            } else {
+                def
+            }
+        }
+        .None => def
+    }
+}
+
 pub struct Config {
     pub pos: i32
     pub size: i32
@@ -49,6 +76,7 @@ pub struct Config {
     pub center: Vec<str>
     pub right: Vec<str>
     pub mod_styles: Map<str, ModuleStyle>
+    pub popup_styles: Map<str, PopupStyle>
     pub mod_clicks: Map<str, str>
     pub mod_scrolls: Map<str, bool>
     pub mod_scroll_steps: Map<str, i32>
@@ -94,6 +122,7 @@ pub fn Config.default() -> Config {
         center
         right
         mod_styles: Map.new()
+        popup_styles: Map.new()
         mod_clicks: Map.new()
         mod_scrolls: Map.new()
         mod_scroll_steps: Map.new()
@@ -194,6 +223,28 @@ priv fn layer_code(s: str) -> i32 {
     if s == "background" { 0 } else if s == "bottom" { 1 } else if s == "overlay" { 3 } else { 2 }
 }
 
+priv fn dotted_table(root: toml.Value, path: str) -> Option<toml.Value> {
+    match root.get_table(path) {
+        .Some(t) => return .Some(t)
+        .None => {}
+    }
+    let parts = path.split(".")
+    let cur = root.clone()
+    for part in parts {
+        let next = match cur.get_table(part) {
+            .Some(t) => t
+            .None => return .None
+        }
+        cur = next
+    }
+    .Some(cur)
+}
+
+priv fn popup_table(root: toml.Value, name: str) -> Option<toml.Value> {
+    let path = "${name}.popup"
+    dotted_table(root, path)
+}
+
 priv fn module_table(root: toml.Value, name: str) -> Option<toml.Value> {
     match root.get_table(name) {
         .Some(t) => return .Some(t)
@@ -221,6 +272,7 @@ pub fn parse_config(text: str) -> Option<Config> {
     let tray_cfg = table_or(doc, "tray")
     let base = Config.default()
     let styles: Map<str, ModuleStyle> = Map.new()
+    let popup_styles: Map<str, PopupStyle> = Map.new()
     let clicks: Map<str, str> = Map.new()
     let scrolls: Map<str, bool> = Map.new()
     let scroll_steps: Map<str, i32> = Map.new()
@@ -254,6 +306,17 @@ pub fn parse_config(text: str) -> Option<Config> {
             if t.get_bool("popup") is .Some(v) {
                 popups.insert(name.clone(), v)
             }
+        }
+        if popup_table(doc, name) is .Some(pt) {
+            let ps = PopupStyle {
+                width: int_or(pt, "width", 0)
+                height: int_or(pt, "height", 0)
+                rows: int_or(pt, "rows", 0)
+                bg: parse_color(str_or(pt, "background", ""), 0)
+                fg: parse_color(str_or(pt, "foreground", ""), 0)
+                border: parse_color(str_or(pt, "border", ""), 0)
+            }
+            popup_styles.insert(name.clone(), ps)
         }
     }
     let cfg = Config {
@@ -290,6 +353,7 @@ pub fn parse_config(text: str) -> Option<Config> {
         center: list_or(modules, "center", base.center)
         right: list_or(modules, "right", base.right)
         mod_styles: styles
+        popup_styles: popup_styles
         mod_clicks: clicks
         mod_scrolls: scrolls
         mod_scroll_steps: scroll_steps
