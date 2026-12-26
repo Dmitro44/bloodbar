@@ -98,3 +98,31 @@ test "weather parsers handle forecast, geocoding and ip location" {
     assert app3.weather_country == "Belarus"
     assert !parse_weather_geocode("{\"results\":[]}", mut app3)
 }
+
+test "horizontal tray arrow and expansion direction follow module block" {
+    let cfg = Config.default()
+    cfg.pos = 2
+    let right: Vec<str> = ["tray-expander", "network"]
+    let left: Vec<str> = ["workspaces"]
+    cfg.right = right
+    cfg.left = left
+    let app = App.new(cfg, "")
+    assert tray_expand_left(app)
+    assert tray_arrow(app) == "󰅁"
+
+    let cfg2 = Config.default()
+    cfg2.pos = 2
+    let right2: Vec<str> = ["network"]
+    let left2: Vec<str> = ["workspaces", "tray-expander"]
+    cfg2.right = right2
+    cfg2.left = left2
+    let app2 = App.new(cfg2, "")
+    assert !tray_expand_left(app2)
+    assert tray_arrow(app2) == "󰅂"
+
+    let cfg3 = Config.default()
+    cfg3.pos = 0
+    let app3 = App.new(cfg3, "")
+    assert !tray_expand_left(app3)
+    assert tray_arrow(app3) == "󰅃"
+}

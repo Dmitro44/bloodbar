@@ -4,6 +4,24 @@ pub fn is_vertical(cfg: Config) -> bool {
     cfg.pos == 0 || cfg.pos == 1
 }
 
+fn list_has(names: Vec<str>, name: str) -> bool {
+    for n in names {
+        if n == name { return true }
+    }
+    false
+}
+
+fn tray_expand_left(app: App) -> bool {
+    if is_vertical(app.cfg) { return false }
+    if !list_has(app.cfg.right, "tray-expander") { return false }
+    !list_has(app.cfg.left, "tray-expander")
+}
+
+fn tray_arrow(app: App) -> str {
+    if is_vertical(app.cfg) { return "󰅃" }
+    if tray_expand_left(app) { "󰅁" } else { "󰅂" }
+}
+
 fn trunc(s: str, max_bytes: u64) -> str {
     if s.len <= max_bytes { return s.clone() }
     let end = s.floor_char_boundary(max_bytes)
@@ -248,7 +266,7 @@ fn module_text_h(app: App, name: str) -> str needs { Wayland } {
     if name == "network" { return net_icon(app).clone() }
     if name == "language" { return app.lang.clone() }
     if name == "notifications" { return "󰂚" }
-    if name == "backlight" { return "󱩎 ${app.backlight}%" }
+    if name == "backlight" { return "${app.backlight}% 󱩎" }
     if name == "volume.sink" {
         if app.sink_muted { return "M ${sink_icon(app)}" }
         return "${app.sink_vol}% ${sink_icon(app)}"
@@ -313,7 +331,7 @@ fn module_h_width(app: App, name: str) -> i32 needs { Wayland } {
     }
     if name == "tray-expander" {
         let size = mod_size(cfg, name, cfg.font_size)
-        let (tw, _) = measure(size, false, "󰅃")
+        let (tw, _) = measure(size, false, tray_arrow(app))
         let header_w = tw + pad * 2
         let total = tray_shown() * tray_cell_px(app)
         return header_w + ((total * drawer_eased_for(app, 31).to_i32()) / 1000)
@@ -564,10 +582,38 @@ fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         let pad = mod_pad(cfg, name)
         let size = mod_size(cfg, name, cfg.font_size)
         let col = mod_color(cfg, name, cfg.fg)
-        let (tw, _) = measure(size, false, "󰅃")
+        let arrow = tray_arrow(app)
+        let (tw, _) = measure(size, false, arrow)
         let header_w = tw + pad * 2
-        draw_text(x, y, header_w, h, "󰅃", size, col, 1, false)
         let eased = drawer_eased_for(app, 31)
+        if tray_expand_left(app) {
+            let hx = x + w - header_w
+            draw_text(hx, y, header_w, h, arrow, size, col, 1, false)
+            if eased > 0 {
+                let n = tray_shown()
+                let cell = tray_cell_px(app)
+                let total = n * cell
+                let cur_w = (total * eased.to_i32()) / 1000
+                let clip_x = hx - cur_w
+                clip_begin(clip_x, y, cur_w, h)
+                let icon_px = tray_icon_px(app)
+                let start_x = hx - total
+                for i in 0..n {
+                    let cell_x = start_x + i * cell
+                    let ix = cell_x + (cell - icon_px) / 2
+                    let iy = y + (h - icon_px) / 2
+                    if Wayland.bb_tray_draw(i, ix, iy, icon_px) == 0 {
+                        draw_text(cell_x, y, cell, h, "•", size, cfg.muted, 1, false)
+                    }
+                    if cell_x + cell > clip_x && cell_x < hx {
+                        hit(cell_x, y, cell, h, 400 + i)
+                    }
+                }
+                clip_end()
+            }
+            return
+        }
+        draw_text(x, y, header_w, h, arrow, size, col, 1, false)
         if eased > 0 {
             let n = tray_shown()
             let cell = tray_cell_px(app)
