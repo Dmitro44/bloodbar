@@ -77,7 +77,7 @@ pub fn Config.default() -> Config {
         clock_gap: 12
         clock_line_gap: 0
         padding: 6
-        popup_bg: 0xf2212121
+        popup_bg: 0xff212121
         popup_fg: 0xffffffff
         popup_border: 0xff585b70
         popup_width: 320
