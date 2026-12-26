@@ -654,7 +654,7 @@ fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
         return 50 + rows * 46 + 44
     }
     if kind == 5 { return 112 }
-    if kind == 6 { return 288 }
+    if kind == 6 { return 84 + cal_weeks(app.cal_y, app.cal_m) * 34 }
     if kind == 4 {
         let mut_h: i32 = 44 + 8
         if Wayland.bb_tray_menu_depth() > 0 { mut_h += 28 }
@@ -932,6 +932,10 @@ fn cal_first_weekday(y: i32, m: i32) -> i32 {
     }
 }
 
+fn cal_weeks(y: i32, m: i32) -> i32 {
+    (cal_first_weekday(y, m) + cal_days_in_month(y, m) + 6) / 7
+}
+
 fn cal_shift_month(y: i32, m: i32, delta: i32) -> (i32, i32) {
     let ny = y
     let nm = m + delta
@@ -962,7 +966,8 @@ fn draw_popup_calendar(app: App, pw: i32, ph: i32) needs { Wayland } {
     let col_w = grid_w / 7
     let gx = margin + (grid_w - col_w * 7) / 2
     for c in 0..7u64 {
-        draw_text(gx + c.to_i32() * col_w, 50, col_w, 20, labels[c], 11, cfg.muted, 1, false)
+        let hcol = if c >= 5 { cfg.accent } else { cfg.muted }
+        draw_text(gx + c.to_i32() * col_w, 50, col_w, 20, labels[c], 11, hcol, 1, false)
     }
 
     let days = cal_days_in_month(app.cal_y, app.cal_m)
@@ -970,7 +975,8 @@ fn draw_popup_calendar(app: App, pw: i32, ph: i32) needs { Wayland } {
     let today = app.cal_y == app.clock_yi && app.cal_m == app.clock_moi
     let row_h: i32 = 34
     let gy: i32 = 74
-    for r in 0..6u64 {
+    let weeks = cal_weeks(app.cal_y, app.cal_m)
+    for r in 0..weeks.to_u64() {
         for c in 0..7u64 {
             let num = (r * 7u64 + c).to_i32() - offset + 1
             if num >= 1 && num <= days {
@@ -981,7 +987,7 @@ fn draw_popup_calendar(app: App, pw: i32, ph: i32) needs { Wayland } {
                     draw_rect(cx + (col_w - box) / 2, cy + (row_h - box) / 2, box, box, cfg.accent)
                     draw_text(cx, cy, col_w, row_h, "${num}", 13, popup_bg_of(app) | 0xff000000u32, 1, true)
                 } else {
-                    let col = if c >= 5 { cfg.muted } else { popup_fg_of(app) }
+                    let col = if c >= 5 { cfg.accent } else { popup_fg_of(app) }
                     draw_text(cx, cy, col_w, row_h, "${num}", 13, col, 1, false)
                 }
             }
@@ -1519,6 +1525,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 app.cal_y = ny
                 app.cal_m = nm
                 app.popup_hover_id = 0
+                sync_popup_size(mut app)
             }
         }
     }

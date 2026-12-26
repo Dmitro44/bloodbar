@@ -51,5 +51,9 @@ test "calendar helpers compute month length, first weekday and month shift" {
     assert y2 == 2027 && m2 == 1
     let (y3, m3) = cal_shift_month(2026, 6, -1)
     assert y3 == 2026 && m3 == 5
+    assert cal_weeks(2026, 12) == 5
+    assert cal_weeks(2027, 6) == 5
+    assert cal_weeks(2026, 8) == 6
+    assert cal_weeks(2027, 2) == 4
 }
 
