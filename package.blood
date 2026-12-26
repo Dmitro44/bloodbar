@@ -18,7 +18,7 @@ Package {
                 "-I/usr/include/libpng16", "-I/usr/include/pixman-1",
                 "-I/usr/include/fribidi", "-I/usr/include/dbus-1.0", "-I/usr/lib/dbus-1.0/include"
             ]
-            libs: ["wayland-client", "pangocairo-1.0", "pango-1.0", "cairo", "gobject-2.0", "glib-2.0", "harfbuzz", "dbus-1", "pulse", "pthread", "m"]
+            libs: ["wayland-client", "pangocairo-1.0", "pango-1.0", "cairo", "gobject-2.0", "glib-2.0", "harfbuzz", "dbus-1", "pulse", "udev", "pthread", "m"]
         }
     } }
 }

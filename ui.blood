@@ -1058,7 +1058,7 @@ fn handle_audio_pointer(mut app: App, x: i32, y: i32, is_click: bool, id: i32) n
     }
 }
 
-pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let kind = e.kind
     let surf = e.surface
     let id = e.id
@@ -1077,6 +1077,10 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
         } else {
             app.audio_refresh_at = app.audio_ignore_until
         }
+        return
+    }
+    if kind == 15 {
+        refresh_backlight(mut app)
         return
     }
     if surf == 0 {

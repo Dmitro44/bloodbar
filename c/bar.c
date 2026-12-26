@@ -11,6 +11,7 @@
 #include <sys/wait.h>
 #include <sys/prctl.h>
 #include <pulse/pulseaudio.h>
+#include <libudev.h>
 #include <sys/stat.h>
 #include <poll.h>
 #include <fcntl.h>
@@ -125,6 +126,9 @@ struct bb_state {
     size_t niri_len;
     int audio_fd;
     int audio_wr;
+    struct udev *udev;
+    struct udev_monitor *udev_mon;
+    int udev_fd;
     void *audio_ml;
     void *audio_ctx;
     char font[160];
@@ -536,6 +540,23 @@ static void audio_state_cb(pa_context *c, void *userdata) {
     }
 }
 
+static void udev_watch_init(void) {
+    S.udev = udev_new();
+    if (!S.udev) return;
+    S.udev_mon = udev_monitor_new_from_netlink(S.udev, "udev");
+    if (!S.udev_mon) return;
+    udev_monitor_filter_add_match_subsystem_devtype(S.udev_mon, "backlight", NULL);
+    if (udev_monitor_enable_receiving(S.udev_mon) < 0) {
+        S.udev_mon = NULL;
+        return;
+    }
+    S.udev_fd = udev_monitor_get_fd(S.udev_mon);
+    if (S.udev_fd >= 0) {
+        int fl = fcntl(S.udev_fd, F_GETFL, 0);
+        if (fl >= 0) fcntl(S.udev_fd, F_SETFL, fl | O_NONBLOCK);
+    }
+}
+
 static void audio_watch_init(void) {
     int pfd[2];
     if (pipe2(pfd, O_CLOEXEC | O_NONBLOCK) != 0) return;
@@ -682,6 +703,7 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     bb_tray_init();
     niri_events_init();
     audio_watch_init();
+    udev_watch_init();
     return 1;
 }
 
@@ -705,8 +727,8 @@ int bb_wait(int timeout_ms) {
         if (wl_display_dispatch_pending(S.dpy) < 0) return -1;
     }
     wl_display_flush(S.dpy);
-    struct pollfd pfds[4];
-    int idx_dbus = -1, idx_niri = -1, idx_audio = -1;
+    struct pollfd pfds[5];
+    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1;
     int nfds = 0;
     pfds[nfds].fd = wl_display_get_fd(S.dpy);
     pfds[nfds].events = POLLIN;
@@ -734,6 +756,13 @@ int bb_wait(int timeout_ms) {
         pfds[nfds].revents = 0;
         nfds++;
     }
+    if (S.udev_fd >= 0) {
+        idx_udev = nfds;
+        pfds[nfds].fd = S.udev_fd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
+    }
     int pr = poll(pfds, (nfds_t)nfds, timeout_ms);
     if (pr > 0 && (pfds[0].revents & POLLIN)) {
         if (wl_display_read_events(S.dpy) < 0) { wl_display_cancel_read(S.dpy); return -1; }
@@ -749,6 +778,16 @@ int bb_wait(int timeout_ms) {
     }
     if (idx_audio >= 0 && (pfds[idx_audio].revents & (POLLIN | POLLERR | POLLHUP))) {
         handle_audio_watch();
+    }
+    if (idx_udev >= 0 && (pfds[idx_udev].revents & POLLIN)) {
+        int got = 0;
+        for (;;) {
+            struct udev_device *dev = udev_monitor_receive_device(S.udev_mon);
+            if (!dev) break;
+            got = 1;
+            udev_device_unref(dev);
+        }
+        if (got) emit(15, 0, 0, 0, 0, 0);
     }
     flush_pointer_leave();
     if (bb_tray_take_changed()) emit(10, 0, 0, 0, 0, 0);

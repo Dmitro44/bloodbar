@@ -448,11 +448,14 @@ priv fn refresh_temp(mut app: App) needs { std.sys.Fs } {
     }
 }
 
-priv fn refresh_backlight(mut app: App) needs { std.sys.Fs } {
+pub fn refresh_backlight(mut app: App) needs { std.sys.Fs } {
     let entries = try { std.sys.Fs.list("/sys/class/backlight")? } catch { std.sys.IoError { .. } => return }
     for e in entries {
         let base = "/sys/class/backlight/${e.name}"
-        let cur = std.num.parse_u64(read_trim("${base}/brightness")) ?? 0
+        // Like waybar: amdgpu_bl/apple-panel report actual value in brightness.
+        let attr = if e.name.starts_with("amdgpu_bl") || e.name == "apple-panel-bl" { "brightness" } else { "actual_brightness" }
+        let raw = read_trim("${base}/${attr}")
+        let cur = if raw.is_empty() { std.num.parse_u64(read_trim("${base}/brightness")) ?? 0 } else { std.num.parse_u64(raw) ?? 0 }
         let max = std.num.parse_u64(read_trim("${base}/max_brightness")) ?? 0
         if max > 0 {
             app.backlight = ((cur * 100) / max).to_i32()
