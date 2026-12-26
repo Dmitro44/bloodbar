@@ -37,6 +37,7 @@ pub struct App {
     pub tray_menu_rows: i32
     pub popup_hover_id: i32
     pub notif_scroll: i32
+    pub wifi_scroll: i32
     pub hover_id: i32
     pub pclick_x: i32
     pub pclick_y: i32
@@ -107,6 +108,7 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         tray_menu_rows: 0
         popup_hover_id: 0
         notif_scroll: 0
+        wifi_scroll: 0
         hover_id: 0
         pclick_x: 0
         pclick_y: 0
@@ -520,10 +522,13 @@ pub fn refresh_wifi(mut app: App) needs { std.sys.Process, std.sys.Env } {
         }
         if !mut_dup {
             list.push(WifiInfo { ssid, signal: sig, active })
-            if list.len() >= 9 { break }
+            if list.len() >= 64 { break }
         }
     }
     app.wifi = list
+    let total = app.wifi.len().to_i32()
+    let max_scroll = if total > 9 { total - 9 } else { 0 }
+    if app.wifi_scroll > max_scroll { app.wifi_scroll = max_scroll }
 }
 
 priv fn parse_notifs(json: str) -> Vec<NotifInfo> {

@@ -613,9 +613,7 @@ pub fn draw_bar(mut app: App) needs { Wayland } {
 fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
     if kind == 1 { return 188 }
     if kind == 2 {
-        let n = app.wifi.len()
-        let rows: i32 = if n == 0 { 1 } else if n > 9 { 9 } else { n.to_i32() }
-        return 72 + rows * 32 + 8
+        return 72 + 9 * 32 + 8
     }
     if kind == 3 {
         let n = app.notifs.len()
@@ -770,6 +768,7 @@ fn draw_popup_brightness(app: App, pw: i32, ph: i32) needs { Wayland } {
 
 fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
+    let _ = ph
     draw_popup_header(app, "Wi-Fi", pw)
     hover_bg(app, 208, pw - 72, 8, 28, 28)
     let rcol = if app.popup_hover_id == 208 { cfg.popup_fg } else { cfg.muted }
@@ -779,16 +778,22 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
     let scol = if app.net_kind == 0 { cfg.error } else { cfg.accent }
     draw_text(16, 49, pw - 32, 20, status, 12, scol, 0, false)
     let y = 72
-    if app.wifi.len() == 0 {
+    let total = app.wifi.len().to_i32()
+    if total == 0 {
         draw_text(16, y, pw - 32, 30, "No networks found", 13, cfg.muted, 0, false)
         return
     }
-    let n = app.wifi.len()
-    let count: u64 = if n > 9 { 9 } else { n }
-    for i in 0..count {
-        let w = app.wifi[i]
-        let ry = y + i.to_i32() * 32
-        hover_bg(app, 210 + i.to_i32(), 8, ry + 1, pw - 16, 30)
+    let max_scroll = if total > 9 { total - 9 } else { 0 }
+    let start = if app.wifi_scroll < 0 { 0 } else if app.wifi_scroll > max_scroll { max_scroll } else { app.wifi_scroll }
+    let avail = total - start
+    let count: i32 = if avail > 9 { 9 } else { avail }
+    let su = start.to_u64()
+    for i in 0..count.to_u64() {
+        let wi = su + i
+        let w = app.wifi[wi]
+        let ii = i.to_i32()
+        let ry = y + ii * 32
+        hover_bg(app, 210 + wi.to_i32(), 8, ry + 1, pw - 16, 30)
         if i > 0 {
             draw_rect(16, ry, pw - 32, 1, hairline(cfg))
         }
@@ -801,7 +806,16 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
         let col = if w.active { cfg.accent } else { cfg.popup_fg }
         draw_text(28, ry, pw - 96, 32, trunc(w.ssid, 24), 14, col, 0, w.active)
         draw_text(pw - 66, ry, 50, 32, "${w.signal}%", 12, cfg.muted, 2, false)
-        hit(8, ry + 1, pw - 16, 30, 210 + i.to_i32())
+        hit(8, ry + 1, pw - 16, 30, 210 + wi.to_i32())
+    }
+    if total > 9 {
+        let track_y = 72
+        let track_h = 288
+        let thumb_h: i32 = (track_h * 9) / total
+        let th: i32 = if thumb_h < 14 { 14 } else { thumb_h }
+        let thumb_y = track_y + ((track_h - th) * start) / max_scroll
+        draw_rect(pw - 6, track_y, 2, track_h, hairline(cfg))
+        draw_rect(pw - 6, thumb_y, 2, th, cfg.muted)
     }
 }
 
@@ -956,6 +970,7 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
     if kind == 1 {
         refresh_audio(mut app)
     } else if kind == 2 {
+        app.wifi_scroll = 0
         refresh_wifi(mut app)
         spawn("nmcli device wifi rescan >/dev/null 2>&1")
     } else if kind == 3 {
@@ -1228,7 +1243,15 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
             return
         }
         if kind == 4 {
-            if app.popup == 3 {
+            if app.popup == 2 {
+                let total = app.wifi.len().to_i32()
+                let max_scroll = if total > 9 { total - 9 } else { 0 }
+                if e.value > 0 {
+                    if app.wifi_scroll < max_scroll { app.wifi_scroll += 1 }
+                } else {
+                    if app.wifi_scroll > 0 { app.wifi_scroll -= 1 }
+                }
+            } else if app.popup == 3 {
                 let total = app.notifs.len().to_i32()
                 let max_scroll = if total > 6 { total - 6 } else { 0 }
                 if e.value > 0 {
@@ -1290,7 +1313,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
             if id == 200 { close_popup(mut app) } else if id == 208 {
                 refresh_wifi(mut app)
                 spawn("nmcli device wifi rescan >/dev/null 2>&1")
-            } else if id >= 210 && id < 220 {
+            } else if id >= 210 && id < 274 {
                 let i: u64 = (id - 210).to_u64()
                 if i < app.wifi.len() {
                     let ssid = app.wifi[i].ssid.clone()
