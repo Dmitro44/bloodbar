@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <poll.h>
 #include <fcntl.h>
@@ -114,6 +115,13 @@ struct bb_state {
     struct hit popup_hits[MAX_HITS];
     int popup_nhits;
 
+    int niri_fd;
+    char niri_buf[4096];
+    size_t niri_len;
+    int audio_fd;
+    pid_t audio_pid;
+    char audio_buf[512];
+    size_t audio_len;
     char font[160];
     double font_px;
     PangoLayout *playout;
@@ -462,8 +470,106 @@ static int create_bar(void) {
     return 1;
 }
 
+static void audio_watch_init(void) {
+    int pfd[2];
+    if (pipe2(pfd, O_CLOEXEC) != 0) return;
+    pid_t pid = fork();
+    if (pid == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (getppid() == 1) _exit(0);
+        dup2(pfd[1], STDOUT_FILENO);
+        close(pfd[0]);
+        close(pfd[1]);
+        execl("/usr/bin/pactl", "pactl", "subscribe", (char *)NULL);
+        execl("/bin/pactl", "pactl", "subscribe", (char *)NULL);
+        _exit(127);
+    }
+    close(pfd[1]);
+    if (pid < 0) { close(pfd[0]); return; }
+    int flags = fcntl(pfd[0], F_GETFL, 0);
+    if (flags >= 0) fcntl(pfd[0], F_SETFL, flags | O_NONBLOCK);
+    S.audio_fd = pfd[0];
+    S.audio_pid = pid;
+}
+
+static void niri_events_init(void) {
+    const char *sock = getenv("NIRI_SOCKET");
+    if (!sock || !*sock) return;
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    if (strlen(sock) >= sizeof(addr.sun_path)) { close(fd); return; }
+    strcpy(addr.sun_path, sock);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) { close(fd); return; }
+    const char req[] = "\"EventStream\"\n";
+    if (send(fd, req, sizeof(req) - 1, MSG_NOSIGNAL) != (ssize_t)(sizeof(req) - 1)) {
+        close(fd);
+        return;
+    }
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    S.niri_fd = fd;
+}
+
+static void handle_niri_events(void) {
+    if (S.niri_fd < 0) return;
+    char tmp[1024];
+    int changed = 0;
+    for (;;) {
+        ssize_t n = read(S.niri_fd, tmp, sizeof(tmp));
+        if (n <= 0) break;
+        for (ssize_t i = 0; i < n; i++) {
+            if (S.niri_len + 1 < sizeof(S.niri_buf)) {
+                S.niri_buf[S.niri_len++] = tmp[i];
+            } else {
+                S.niri_len = 0;
+            }
+            if (tmp[i] == '\n') {
+                S.niri_buf[S.niri_len] = '\0';
+                if (strstr(S.niri_buf, "Workspace") || strstr(S.niri_buf, "KeyboardLayout")) {
+                    changed = 1;
+                }
+                S.niri_len = 0;
+            }
+        }
+    }
+    if (changed) emit(12, 0, 0, 0, 0, 0);
+}
+
+static void handle_audio_watch(void) {
+    if (S.audio_fd < 0) return;
+    char tmp[256];
+    int changed = 0;
+    for (;;) {
+        ssize_t n = read(S.audio_fd, tmp, sizeof(tmp));
+        if (n <= 0) break;
+        for (ssize_t i = 0; i < n; i++) {
+            if (S.audio_len + 1 < sizeof(S.audio_buf)) {
+                S.audio_buf[S.audio_len++] = tmp[i];
+            } else {
+                S.audio_len = 0;
+            }
+            if (tmp[i] == '\n') {
+                S.audio_buf[S.audio_len] = '\0';
+                if (strstr(S.audio_buf, "Event") &&
+                    (strstr(S.audio_buf, " on sink") ||
+                     strstr(S.audio_buf, " on source") ||
+                     strstr(S.audio_buf, " on server"))) {
+                    changed = 1;
+                }
+                S.audio_len = 0;
+            }
+        }
+    }
+    if (changed) emit(13, 0, 0, 0, 0, 0);
+}
+
 int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, int layer) {
     memset(&S, 0, sizeof(S));
+    S.niri_fd = -1;
+    S.audio_fd = -1;
     S.cfg_pos = pos; S.cfg_size = size;
     S.mt = mt; S.ml = ml; S.mr = mr; S.mb = mb;
     S.exclusive = exclusive; S.layer_kind = layer;
@@ -485,6 +591,8 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     wl_display_roundtrip(S.dpy);
     if (S.out_w <= 0 || S.out_h <= 0) { S.out_w = 1920; S.out_h = 1080; }
     bb_tray_init();
+    niri_events_init();
+    audio_watch_init();
     return 1;
 }
 
@@ -508,17 +616,34 @@ int bb_wait(int timeout_ms) {
         if (wl_display_dispatch_pending(S.dpy) < 0) return -1;
     }
     wl_display_flush(S.dpy);
+    struct pollfd pfds[4];
+    int idx_dbus = -1, idx_niri = -1, idx_audio = -1;
+    int nfds = 0;
+    pfds[nfds].fd = wl_display_get_fd(S.dpy);
+    pfds[nfds].events = POLLIN;
+    pfds[nfds].revents = 0;
+    nfds++;
     int dfd = bb_tray_fd();
-    struct pollfd pfds[2];
-    pfds[0].fd = wl_display_get_fd(S.dpy);
-    pfds[0].events = POLLIN;
-    pfds[0].revents = 0;
-    int nfds = 1;
     if (dfd >= 0) {
-        pfds[1].fd = dfd;
-        pfds[1].events = POLLIN;
-        pfds[1].revents = 0;
-        nfds = 2;
+        idx_dbus = nfds;
+        pfds[nfds].fd = dfd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
+    }
+    if (S.niri_fd >= 0) {
+        idx_niri = nfds;
+        pfds[nfds].fd = S.niri_fd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
+    }
+    if (S.audio_fd >= 0) {
+        idx_audio = nfds;
+        pfds[nfds].fd = S.audio_fd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
     }
     int pr = poll(pfds, (nfds_t)nfds, timeout_ms);
     if (pr > 0 && (pfds[0].revents & POLLIN)) {
@@ -527,8 +652,14 @@ int bb_wait(int timeout_ms) {
     } else {
         wl_display_cancel_read(S.dpy);
     }
-    if (nfds == 2 && (pfds[1].revents & (POLLIN | POLLERR | POLLHUP))) {
+    if (idx_dbus >= 0 && (pfds[idx_dbus].revents & (POLLIN | POLLERR | POLLHUP))) {
         bb_tray_dispatch();
+    }
+    if (idx_niri >= 0 && (pfds[idx_niri].revents & (POLLIN | POLLERR | POLLHUP))) {
+        handle_niri_events();
+    }
+    if (idx_audio >= 0 && (pfds[idx_audio].revents & (POLLIN | POLLERR | POLLHUP))) {
+        handle_audio_watch();
     }
     flush_pointer_leave();
     if (bb_tray_take_changed()) emit(10, 0, 0, 0, 0, 0);

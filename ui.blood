@@ -679,18 +679,20 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
     if ok == 0 { app.popup = 0 }
 }
 
-fn set_sink_vol(mut app: App, pct: i32) needs { Wayland } {
+fn set_sink_vol(mut app: App, pct: i32) needs { Wayland, std.sys.Clock } {
     let p = if pct < 0 { 0 } else if pct > 100 { 100 } else { pct }
     if p != app.sink_vol {
         app.sink_vol = p
+        app.audio_ignore_until = std.sys.Clock.now() + 150_000_000
         spawn("wpctl set-volume @DEFAULT_AUDIO_SINK@ ${pct}%")
     }
 }
 
-fn set_src_vol(mut app: App, pct: i32) needs { Wayland } {
+fn set_src_vol(mut app: App, pct: i32) needs { Wayland, std.sys.Clock } {
     let p = if pct < 0 { 0 } else if pct > 100 { 100 } else { pct }
     if p != app.src_vol {
         app.src_vol = p
+        app.audio_ignore_until = std.sys.Clock.now() + 150_000_000
         spawn("wpctl set-volume @DEFAULT_AUDIO_SOURCE@ ${pct}%")
     }
 }
@@ -703,7 +705,7 @@ fn slider_pct(app: App, x: i32, track_x: i32, track_w: i32) -> i32 {
     (rel * 100) / track_w
 }
 
-fn handle_audio_pointer(mut app: App, x: i32, y: i32, is_click: bool, id: i32) needs { Wayland } {
+fn handle_audio_pointer(mut app: App, x: i32, y: i32, is_click: bool, id: i32) needs { Wayland, std.sys.Clock } {
     if is_click {
         if id == 201 {
             let p = slider_pct(app, x, app.sink_track_x, app.sink_track_w)
@@ -733,6 +735,19 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
     let kind = e.kind
     let surf = e.surface
     let id = e.id
+    if kind == 12 {
+        refresh_niri(mut app)
+        return
+    }
+    if kind == 13 {
+        let now = std.sys.Clock.now()
+        if now >= app.audio_ignore_until {
+            refresh_audio(mut app)
+        } else {
+            app.audio_refresh_at = app.audio_ignore_until
+        }
+        return
+    }
     if surf == 0 {
         // Bar events
         if kind == 7 {
@@ -785,9 +800,11 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
             }
             if id == 17 {
                 app.sink_muted = !app.sink_muted
+                app.audio_ignore_until = std.sys.Clock.now() + 150_000_000
                 spawn("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
             } else if id == 18 {
                 app.src_muted = !app.src_muted
+                app.audio_ignore_until = std.sys.Clock.now() + 150_000_000
                 spawn("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle")
             }
             return
@@ -859,9 +876,11 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
                     }
                 } else if id == 202 {
                     app.sink_muted = !app.sink_muted
+                    app.audio_ignore_until = std.sys.Clock.now() + 150_000_000
                     spawn("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
                 } else if id == 203 {
                     app.src_muted = !app.src_muted
+                    app.audio_ignore_until = std.sys.Clock.now() + 150_000_000
                     spawn("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle")
                 } else {
                     handle_audio_pointer(mut app, e.x, e.y, true, id)

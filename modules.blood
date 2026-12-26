@@ -30,6 +30,8 @@ pub struct App {
     pub popup_p: u64
     pub popup_target: u64
     pub popup_close_at: u64
+    pub audio_refresh_at: u64
+    pub audio_ignore_until: u64
     pub hover_id: i32
     pub pclick_x: i32
     pub pclick_y: i32
@@ -94,6 +96,8 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         popup_p: 0
         popup_target: 0
         popup_close_at: 0
+        audio_refresh_at: 0
+        audio_ignore_until: 0
         hover_id: 0
         pclick_x: 0
         pclick_y: 0
@@ -278,14 +282,23 @@ pub fn refresh_niri(mut app: App) needs { Wayland } {
     if !resp2.is_empty() { parse_layouts(resp2, mut app) }
 }
 
-pub fn refresh_clock(mut app: App) needs { std.sys.Clock } {
+pub fn refresh_clock(mut app: App) -> bool needs { std.sys.Clock } {
     let ts = std.sys.Clock.wall()
-    let dt = try { std.time.local(ts)? } catch { std.sys.IoError { .. } => return }
-    app.clock_h = std.time.format_civil(dt, "%H")
-    app.clock_m = std.time.format_civil(dt, "%M")
-    app.clock_d = std.time.format_civil(dt, "%d")
-    app.clock_mo = std.time.format_civil(dt, "%m")
-    app.clock_line = std.time.format_civil(dt, "%H:%M %d.%m")
+    let dt = try { std.time.local(ts)? } catch { std.sys.IoError { .. } => return false }
+    let nh = std.time.format_civil(dt, "%H")
+    let nm = std.time.format_civil(dt, "%M")
+    let nd = std.time.format_civil(dt, "%d")
+    let nmo = std.time.format_civil(dt, "%m")
+    let nl = std.time.format_civil(dt, "%H:%M %d.%m")
+    if nh == app.clock_h && nm == app.clock_m && nd == app.clock_d && nmo == app.clock_mo && nl == app.clock_line {
+        return false
+    }
+    app.clock_h = nh
+    app.clock_m = nm
+    app.clock_d = nd
+    app.clock_mo = nmo
+    app.clock_line = nl
+    true
 }
 
 priv fn parse_volume(text: str) -> (i32, bool) {
