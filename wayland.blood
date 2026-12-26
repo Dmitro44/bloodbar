@@ -1,0 +1,97 @@
+namespace bloodbar
+
+@repr(C, nopad) @derive(Copy)
+pub struct Event {
+    pub kind: i32
+    pub surface: i32
+    pub id: i32
+    pub x: i32
+    pub y: i32
+    pub value: i32
+}
+
+@repr(C, nopad) @derive(Copy)
+pub struct Dims {
+    pub w: i32
+    pub h: i32
+}
+
+pub extern service Wayland {
+    fn bb_start(pos: i32, size: i32, mt: i32, ml: i32, mr: i32, mb: i32, exclusive: i32, layer: i32) -> i32 = "bb_start";
+    fn bb_reconfigure(pos: i32, size: i32, mt: i32, ml: i32, mr: i32, mb: i32, exclusive: i32, layer: i32) -> i32 = "bb_reconfigure";
+    fn bb_wait(timeout_ms: i32) -> i32 = "bb_wait";
+    fn bb_next_event(mut e: Event) -> i32 = "bb_next_event";
+    fn bb_bar_width() -> i32 = "bb_bar_width";
+    fn bb_bar_height() -> i32 = "bb_bar_height";
+    fn bb_screen_width() -> i32 = "bb_screen_width";
+    fn bb_screen_height() -> i32 = "bb_screen_height";
+    fn bb_set_font(font: [u8]) = "bb_set_font";
+    fn bb_begin_bar(bg: u32) = "bb_begin_bar";
+    fn bb_begin_popup(bg: u32) = "bb_begin_popup";
+    fn bb_rect(x: i32, y: i32, w: i32, h: i32, color: u32) = "bb_rect";
+    fn bb_text(x: i32, y: i32, w: i32, h: i32, text: [u8], size: i32, color: u32, align: i32, bold: i32) = "bb_text";
+    fn bb_hit(x: i32, y: i32, w: i32, h: i32, id: i32) = "bb_hit";
+    fn bb_clip(x: i32, y: i32, w: i32, h: i32) = "bb_clip";
+    fn bb_unclip() = "bb_unclip";
+    fn bb_end() = "bb_end";
+    fn bb_measure(size: i32, bold: i32, text: [u8], mut out: Dims) = "bb_measure";
+    fn bb_popup_show(pw: i32, ph: i32, gap: i32, click_x: i32, click_y: i32) -> i32 = "bb_popup_show";
+    fn bb_popup_hide() = "bb_popup_hide";
+    fn bb_popup_progress(progress: i32) = "bb_popup_progress";
+    fn bb_popup_visible() -> i32 = "bb_popup_visible";
+    fn bb_niri_request(req: [u8], mut out: [u8]) -> i32 = "bb_niri_request";
+    fn bb_spawn(cmd: [u8]) = "bb_spawn";
+}
+
+pub fn set_font(font: str) needs { Wayland } {
+    Wayland.bb_set_font(font)
+}
+
+pub fn measure(size: i32, bold: bool, text: str) -> (i32, i32) needs { Wayland } {
+    let d = Dims { w: 0, h: 0 }
+    let b: i32 = if bold { 1 } else { 0 }
+    Wayland.bb_measure(size, b, text, mut d)
+    (d.w, d.h)
+}
+
+pub fn draw_text(x: i32, y: i32, w: i32, h: i32, text: str, size: i32, color: u32, align: i32, bold: bool) needs { Wayland } {
+    let b: i32 = if bold { 1 } else { 0 }
+    Wayland.bb_text(x, y, w, h, text, size, color, align, b)
+}
+
+pub fn draw_rect(x: i32, y: i32, w: i32, h: i32, color: u32) needs { Wayland } {
+    Wayland.bb_rect(x, y, w, h, color)
+}
+
+pub fn hit(x: i32, y: i32, w: i32, h: i32, id: i32) needs { Wayland } {
+    Wayland.bb_hit(x, y, w, h, id)
+}
+
+pub fn clip_begin(x: i32, y: i32, w: i32, h: i32) needs { Wayland } {
+    Wayland.bb_clip(x, y, w, h)
+}
+
+pub fn clip_end() needs { Wayland } {
+    Wayland.bb_unclip()
+}
+
+pub fn niri_request(req: str) -> str needs { Wayland } {
+    let buf = Vec.zeroed_u8(65536)
+    let slice = buf.slice_mut(0, 65536)
+    let n = Wayland.bb_niri_request(req, mut slice)
+    if n <= 0 { return "" }
+    let ulen: u64 = n.to_u64()
+    let out = buf.slice_mut(0, ulen)
+    let s = std.bytes.to_str(out) ?? ""
+    s
+}
+
+pub fn spawn(cmd: str) needs { Wayland } {
+    Wayland.bb_spawn(cmd)
+}
+
+pub fn sh_try(script: str) -> str needs { std.sys.Process, std.sys.Env } {
+    let cmd = std.sys.shell_command(script)
+    let out = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError { .. } | std.sys.Nonzero { .. } => return "" }
+    out.stdout.clone()
+}
