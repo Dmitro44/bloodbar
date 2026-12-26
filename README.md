@@ -37,7 +37,7 @@ blood build --dev       # или blood build
 Пример — в [`config.toml`](config.toml). Секции:
 
 - `[bar]`: `position` (`left` / `right` / `top` / `bottom`), толщина `size`, отступы `margin_top/left/right/bottom`, `exclusive`, `layer` (`background` / `bottom` / `top` / `overlay`).
-- `[style]`: цвета в формате `#RRGGBB` или `#RRGGBBAA` (`background`, `foreground`, `accent`, `muted`, `error`, `popup_background`, `popup_foreground`, `popup_border`), `font`, `font_size`, `clock_size`, `padding`, `popup_width`, `popup_gap`, скорости анимаций `drawer_duration_ms` (по умолчанию 350) и `popup_duration_ms` (220; `0` отключает анимацию).
+- `[style]`: цвета в формате `#RRGGBB` или `#RRGGBBAA` (`background`, `foreground`, `accent`, `muted`, `error`, `popup_background`, `popup_foreground`, `popup_border`), шрифты `font` (бар и Nerd-иконки) и `popup_font` (UI-шрифт попапов, по умолчанию `Montserrat`; можно указать любой установленный), `font_size`, `clock_size`, `padding`, `popup_width`, `popup_gap`, скорости анимаций `drawer_duration_ms` (по умолчанию 350) и `popup_duration_ms` (220; `0` отключает анимацию).
 - `[modules]`: списки `left`, `center`, `right`. Для вертикального бара `left` — верхняя группа, `center` — середина, `right` — нижняя группа. Для горизонтального — левая/центральная/правая.
 - `[actions]`: команды левого клика (запускаются через `/bin/sh -c`; пустая строка отключает): `volume_click` (по умолчанию `pavucontrol`, клик по громкости/микрофону и кнопка Mixer в аудио-попапе) и `system_click` (по умолчанию `alacritty -e btop`).
 
@@ -66,7 +66,8 @@ Hot reload: `config.toml` опрашивается раз в секунду. П�
 
 ### Попапы
 
-- **Audio**: слайдеры Output (sink) и Mic (source), кнопки Mute/Unmute, кнопка `Mixer` (`volume_click`). Клик и перетаскивание по слайдеру вызывают `wpctl set-volume`, mute — `wpctl set-mute`. Правый клик по модулю на баре тоже переключает mute.
+- Оформление попапов — минималистичный вариант **Hairline**: плоская панель, 1px разделители, тонкие слайдеры 2px с акцентом `accent`, квадратные чекбоксы для mute, текстовые действия `Mixer`/`×`/`Clear all`, без залитых плашек. Текст попапов рисуется шрифтом `popup_font` (по умолчанию `Montserrat`), бар остаётся на Nerd Font.
+- **Audio**: слайдеры Output (sink) и Mic (source), переключатели Mute/Unmuted, текстовая кнопка `Mixer` (`volume_click`). Клик и перетаскивание по слайдеру вызывают `wpctl set-volume`, mute — `wpctl set-mute`. Правый клик по модулю на баре тоже переключает mute.
 - **Wi-Fi** (`network`): статус подключения и список сетей `nmcli device wifi list` (до 9). Активная сеть подсвечена. Клик по сети запускает `nmcli device wifi connect <ssid>` (для сетей с сохранённым профилем/открытых; ввод пароля в попапе пока не реализован). При открытии запускается `nmcli device wifi rescan`. Если после загрузки/рескана список изменился, попап автоматически пересоздаётся нужной высоты (`bb_popup_resize` + `sync_popup_size`), как и история уведомлений.
 - **Notifications** (`notifications`): активные уведомления `makoctl list -j`, если нет — история `makoctl history -j` (до 6), кнопка `Clear all` (`makoctl dismiss --all`). При изменении числа записей попап меняет высоту.
 
@@ -98,7 +99,7 @@ config.toml         пример конфига под текущие модул
 
 ## Производительность (измерено в этом окружении)
 
-- RSS запущенного бара: **~28–29 МБ** (Cairo/Pango/fontconfig + libdbus + небольшой C/Blood рантайм) плюс helper-процесс `pactl subscribe` ~7 МБ. Суммарно ~36 МБ.
+- RSS запущенного бара: **~28–32 МБ** (Cairo/Pango/fontconfig + libdbus + небольшой C/Blood рантайм) плюс helper-процесс `pactl subscribe` ~7 МБ. Суммарно ~36 МБ.
 - Для сравнения: waybar в той же сессии — **~71 МБ** RSS (и больше при активных виджетах); Quickshell обычно существенно тяжелее.
 - Idle CPU: **~0.3–0.6%** (нет перерисовки в простое; кадры только по событиям/таймерам).
 - Анимация drawer/popup: 60 fps (16 мс), рендер кадра занимает единицы миллисекунд.

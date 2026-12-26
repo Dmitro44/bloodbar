@@ -49,6 +49,7 @@ test "parse_config defaults on missing sections and rejects bad TOML" {
     assert cfg.pos == 0
     assert cfg.size == 38
     assert cfg.font == "JetBrainsMono Nerd Font Propo"
+    assert cfg.popup_font == "Montserrat"
     assert cfg.right.len() == 8
     assert parse_config("not = [valid").is_none()
 }

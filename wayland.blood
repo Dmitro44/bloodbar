@@ -26,6 +26,7 @@ pub extern service Wayland {
     fn bb_screen_width() -> i32 = "bb_screen_width";
     fn bb_screen_height() -> i32 = "bb_screen_height";
     fn bb_set_font(font: [u8]) = "bb_set_font";
+    fn bb_set_popup_font(font: [u8]) = "bb_set_popup_font";
     fn bb_begin_bar(bg: u32) = "bb_begin_bar";
     fn bb_begin_popup(bg: u32) = "bb_begin_popup";
     fn bb_rect(x: i32, y: i32, w: i32, h: i32, color: u32) = "bb_rect";
@@ -49,6 +50,10 @@ pub extern service Wayland {
 
 pub fn set_font(font: str) needs { Wayland } {
     Wayland.bb_set_font(font)
+}
+
+pub fn set_popup_font(font: str) needs { Wayland } {
+    Wayland.bb_set_popup_font(font)
 }
 
 pub fn measure(size: i32, bold: bool, text: str) -> (i32, i32) needs { Wayland } {

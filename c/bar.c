@@ -124,6 +124,7 @@ struct bb_state {
     char audio_buf[512];
     size_t audio_len;
     char font[160];
+    char popup_font[160];
     double font_px;
     PangoLayout *playout;
     PangoFontDescription *pfd;
@@ -597,6 +598,7 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     S.exclusive = exclusive; S.layer_kind = layer;
     S.out_w = 0; S.out_h = 0; S.out_scale = 1;
     snprintf(S.font, sizeof(S.font), "%s", "JetBrainsMono Nerd Font Propo");
+    snprintf(S.popup_font, sizeof(S.popup_font), "%s", S.font);
     S.font_px = 16.0;
     S.dpy = wl_display_connect(NULL);
     if (!S.dpy) { fprintf(stderr, "bloodbar: cannot connect to Wayland\n"); return 0; }
@@ -707,6 +709,12 @@ void bb_set_font(const char *family, size_t len) {
     S.font[n] = '\0';
 }
 
+void bb_set_popup_font(const char *family, size_t len) {
+    size_t n = len < sizeof(S.popup_font) - 1 ? len : sizeof(S.popup_font) - 1;
+    memcpy(S.popup_font, family, n);
+    S.popup_font[n] = '\0';
+}
+
 static int start_frame(int which, uint32_t bg) {
     int w = (which == 1) ? S.popup_w : S.bar_w;
     int h = (which == 1) ? S.popup_h : S.bar_h;
@@ -785,7 +793,7 @@ void bb_text(int x, int y, int w, int h, const char *text, size_t len,
                           (color & 0xff) / 255.0, ((color >> 24) & 0xff) / 255.0);
     PangoLayout *layout = S.playout;
     PangoFontDescription *fd = S.pfd;
-    pango_font_description_set_family(fd, S.font);
+    pango_font_description_set_family(fd, S.drawing == 1 ? S.popup_font : S.font);
     pango_font_description_set_absolute_size(fd, (double)size * PANGO_SCALE);
     pango_font_description_set_weight(fd, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
     pango_layout_set_font_description(layout, fd);
@@ -806,7 +814,7 @@ void bb_text(int x, int y, int w, int h, const char *text, size_t len,
 
 void bb_hit(int x, int y, int w, int h, int id) {
     if (S.cr && S.frame_nhits < MAX_HITS) {
-        if (S.drawing == 2) { x += S.popup_dx; y += S.popup_dy; }
+        if (S.drawing == 1) { x += S.popup_dx; y += S.popup_dy; }
         S.frame_hits[S.frame_nhits++] = (struct hit){ x, y, w, h, id };
     }
 }

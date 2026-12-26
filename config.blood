@@ -16,6 +16,7 @@ pub struct Config {
     pub muted: u32
     pub error: u32
     pub font: str
+    pub popup_font: str
     pub font_size: i32
     pub clock_size: i32
     pub padding: i32
@@ -53,6 +54,7 @@ pub fn Config.default() -> Config {
         muted: 0xff585b70
         error: 0xfff38ba8
         font: "JetBrainsMono Nerd Font Propo"
+        popup_font: "Montserrat"
         font_size: 16
         clock_size: 18
         padding: 6
@@ -185,6 +187,7 @@ pub fn parse_config(text: str) -> Option<Config> {
         muted: parse_color(str_or(style, "muted", "#585b70"), base.muted)
         error: parse_color(str_or(style, "error", "#f38ba8"), base.error)
         font: str_or(style, "font", "JetBrainsMono Nerd Font Propo")
+        popup_font: str_or(style, "popup_font", "Montserrat")
         font_size: int_or(style, "font_size", base.font_size)
         clock_size: int_or(style, "clock_size", base.clock_size)
         padding: int_or(style, "padding", base.padding)
