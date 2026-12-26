@@ -25,6 +25,18 @@ test "parse_workspaces extracts sorted indices and flags" {
     assert app.ws[2].idx == 4
 }
 
+test "parse_layouts picks the active layout name" {
+    let app = App.new(Config.default(), "")
+    let resp = "{\"Ok\":{\"KeyboardLayouts\":{\"names\":[\"English (US)\",\"Russian\"],\"current_idx\":1}}}"
+    parse_layouts(resp, mut app)
+    assert app.lang_count == 2
+    assert app.lang_idx == 1
+    assert app.lang == "RU"
+    let resp2 = "{\"Ok\":{\"KeyboardLayouts\":{\"names\":[\"English (US)\",\"Russian\"],\"current_idx\":0}}}"
+    parse_layouts(resp2, mut app)
+    assert app.lang == "US"
+}
+
 test "parse_notifs extracts summary and body" {
     let json = "[{\"summary\":\"Hello\",\"body\":\"World\"},{\"summary\":\"Second\",\"body\":\"Line\\nTwo\"}]"
     let ns = parse_notifs(json)

@@ -89,11 +89,14 @@ struct bb_state {
     int popup_configured;
     uint32_t popup_anchor;
     int popup_base_mt, popup_base_mr, popup_base_mb, popup_base_ml;
+    int popup_click_x, popup_click_y, popup_gap;
 
     struct wl_surface *pointer_surface;
     double ptr_x, ptr_y;
     uint32_t ptr_buttons;
     int last_hover_id;
+    int popup_leave_pending;
+    int bar_leave_pending;
 
     struct bb_event events[MAX_EVENTS];
     int ev_head, ev_tail;
@@ -118,6 +121,23 @@ struct bb_state {
 };
 
 static struct bb_state S;
+
+int bb_tray_init(void);
+int bb_tray_fd(void);
+void bb_tray_dispatch(void);
+int bb_tray_take_changed(void);
+int bb_tray_count(void);
+int bb_tray_icon(int idx, int x, int y, int size, void *cr);
+void bb_tray_click(int idx, int right);
+
+int bb_tray_draw(int idx, int x, int y, int size) {
+    if (!S.cr) return 0;
+    return bb_tray_icon(idx, x, y, size, S.cr);
+}
+
+void bb_tray_activate(int idx, int right) {
+    bb_tray_click(idx, right);
+}
 
 static void emit(int kind, int surface, int id, int x, int y, int value) {
     int next = (S.ev_tail + 1) % MAX_EVENTS;
@@ -271,7 +291,12 @@ static void pointer_enter(void *data, struct wl_pointer *p, uint32_t serial,
     S.ptr_x = wl_fixed_to_double(sx);
     S.ptr_y = wl_fixed_to_double(sy);
     S.last_hover_id = -1;
-    if (surf == S.bar_surf) emit_bar_hover();
+    if (surf == S.popup_surf) {
+        S.popup_leave_pending = 0;
+        S.bar_leave_pending = 0;
+        emit(11, 1, 0, 0, 0, 0);
+    }
+    if (surf == S.bar_surf) { S.bar_leave_pending = 0; emit_bar_hover(); }
 }
 static void pointer_leave(void *data, struct wl_pointer *p, uint32_t serial,
                           struct wl_surface *surf) {
@@ -279,7 +304,22 @@ static void pointer_leave(void *data, struct wl_pointer *p, uint32_t serial,
     if (S.pointer_surface == surf) S.pointer_surface = NULL;
     if (surf == S.bar_surf) {
         S.last_hover_id = -1;
-        emit(8, 0, 0, 0, 0, 0);
+        S.bar_leave_pending = 1;
+    }
+    if (surf == S.popup_surf) {
+        S.popup_leave_pending = 1;
+    }
+}
+
+static void flush_pointer_leave(void) {
+    if (S.bar_leave_pending) {
+        S.bar_leave_pending = 0;
+        int to_popup = (S.pointer_surface == S.popup_surf && S.popup_surf != NULL);
+        emit(8, 0, to_popup ? 1 : 0, 0, 0, 0);
+    }
+    if (S.popup_leave_pending && S.ptr_buttons == 0) {
+        S.popup_leave_pending = 0;
+        if (S.pointer_surface != S.bar_surf) emit(9, 1, 0, 0, 0, 0);
     }
 }
 static void pointer_motion(void *data, struct wl_pointer *p, uint32_t time,
@@ -444,6 +484,7 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     wl_display_roundtrip(S.dpy);
     wl_display_roundtrip(S.dpy);
     if (S.out_w <= 0 || S.out_h <= 0) { S.out_w = 1920; S.out_h = 1080; }
+    bb_tray_init();
     return 1;
 }
 
@@ -467,14 +508,30 @@ int bb_wait(int timeout_ms) {
         if (wl_display_dispatch_pending(S.dpy) < 0) return -1;
     }
     wl_display_flush(S.dpy);
-    struct pollfd pfd = { .fd = wl_display_get_fd(S.dpy), .events = POLLIN, .revents = 0 };
-    int pr = poll(&pfd, 1, timeout_ms);
-    if (pr > 0 && (pfd.revents & POLLIN)) {
+    int dfd = bb_tray_fd();
+    struct pollfd pfds[2];
+    pfds[0].fd = wl_display_get_fd(S.dpy);
+    pfds[0].events = POLLIN;
+    pfds[0].revents = 0;
+    int nfds = 1;
+    if (dfd >= 0) {
+        pfds[1].fd = dfd;
+        pfds[1].events = POLLIN;
+        pfds[1].revents = 0;
+        nfds = 2;
+    }
+    int pr = poll(pfds, (nfds_t)nfds, timeout_ms);
+    if (pr > 0 && (pfds[0].revents & POLLIN)) {
         if (wl_display_read_events(S.dpy) < 0) { wl_display_cancel_read(S.dpy); return -1; }
         if (wl_display_dispatch_pending(S.dpy) < 0) return -1;
     } else {
         wl_display_cancel_read(S.dpy);
     }
+    if (nfds == 2 && (pfds[1].revents & (POLLIN | POLLERR | POLLHUP))) {
+        bb_tray_dispatch();
+    }
+    flush_pointer_leave();
+    if (bb_tray_take_changed()) emit(10, 0, 0, 0, 0, 0);
     return pr;
 }
 
@@ -735,6 +792,7 @@ int bb_popup_show(int pw, int ph, int gap, int click_x, int click_y) {
         mleft = clamp_int(click_x - pw / 2, gap, sw - pw - gap);
     }
     S.popup_w = pw; S.popup_h = ph;
+    S.popup_click_x = click_x; S.popup_click_y = click_y; S.popup_gap = gap;
     S.popup_anchor = anchor;
     S.popup_base_mt = mtop; S.popup_base_mr = mright;
     S.popup_base_mb = mbottom; S.popup_base_ml = mleft;
@@ -766,6 +824,13 @@ void bb_popup_hide(void) {
     if (S.dpy) wl_display_flush(S.dpy);
 }
 
+int bb_popup_resize(int pw, int ph) {
+    if (!S.popup_visible) return 0;
+    if (pw <= 0 || ph <= 0) return 0;
+    if (pw == S.popup_w && ph == S.popup_h) return 1;
+    return bb_popup_show(pw, ph, S.popup_gap, S.popup_click_x, S.popup_click_y);
+}
+
 // progress 0..1000: 0 = tucked toward the bar, 1000 = fully out.
 void bb_popup_progress(int progress) {
     if (!S.popup_layer || progress < 0) return;
@@ -774,14 +839,10 @@ void bb_popup_progress(int progress) {
     int off = (SLIDE * (1000 - progress)) / 1000;
     int mtop = S.popup_base_mt, mright = S.popup_base_mr;
     int mbottom = S.popup_base_mb, mleft = S.popup_base_ml;
-    if (S.cfg_pos == 0) mleft -= off;
-    else if (S.cfg_pos == 1) mright -= off;
-    else if (S.cfg_pos == 2) mtop -= off;
-    else mbottom -= off;
-    if (mleft < 0) mleft = 0;
-    if (mright < 0) mright = 0;
-    if (mtop < 0) mtop = 0;
-    if (mbottom < 0) mbottom = 0;
+    if (S.cfg_pos == 0) mleft += off;
+    else if (S.cfg_pos == 1) mright += off;
+    else if (S.cfg_pos == 2) mtop += off;
+    else mbottom += off;
     zwlr_layer_surface_v1_set_margin(S.popup_layer, mtop, mright, mbottom, mleft);
 }
 

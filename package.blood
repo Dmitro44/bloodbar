@@ -8,7 +8,7 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["bb_*"]
         linux: Link {
-            c_sources: ["c/bar.c", "c/wlr-layer-shell-unstable-v1-protocol.c", "c/xdg_stub.c"]
+            c_sources: ["c/bar.c", "c/tray.c", "c/wlr-layer-shell-unstable-v1-protocol.c", "c/xdg_stub.c"]
             include_dirs: ["c"]
             c_flags: [
                 "-std=c23", "-O2", "-Wall", "-Wextra",
@@ -16,9 +16,9 @@ Package {
                 "-I/usr/include/glib-2.0", "-I/usr/lib/glib-2.0/include",
                 "-I/usr/include/harfbuzz", "-I/usr/include/freetype2",
                 "-I/usr/include/libpng16", "-I/usr/include/pixman-1",
-                "-I/usr/include/fribidi"
+                "-I/usr/include/fribidi", "-I/usr/include/dbus-1.0", "-I/usr/lib/dbus-1.0/include"
             ]
-            libs: ["wayland-client", "pangocairo-1.0", "pango-1.0", "cairo", "gobject-2.0", "glib-2.0", "harfbuzz", "m"]
+            libs: ["wayland-client", "pangocairo-1.0", "pango-1.0", "cairo", "gobject-2.0", "glib-2.0", "harfbuzz", "dbus-1", "m"]
         }
     } }
 }

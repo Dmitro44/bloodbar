@@ -38,9 +38,13 @@ pub extern service Wayland {
     fn bb_popup_show(pw: i32, ph: i32, gap: i32, click_x: i32, click_y: i32) -> i32 = "bb_popup_show";
     fn bb_popup_hide() = "bb_popup_hide";
     fn bb_popup_progress(progress: i32) = "bb_popup_progress";
+    fn bb_popup_resize(pw: i32, ph: i32) -> i32 = "bb_popup_resize";
     fn bb_popup_visible() -> i32 = "bb_popup_visible";
     fn bb_niri_request(req: [u8], mut out: [u8]) -> i32 = "bb_niri_request";
     fn bb_spawn(cmd: [u8]) = "bb_spawn";
+    fn bb_tray_count() -> i32 = "bb_tray_count";
+    fn bb_tray_draw(idx: i32, x: i32, y: i32, size: i32) -> i32 = "bb_tray_draw";
+    fn bb_tray_activate(idx: i32, right: i32) = "bb_tray_activate";
 }
 
 pub fn set_font(font: str) needs { Wayland } {

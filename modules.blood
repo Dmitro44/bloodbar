@@ -26,8 +26,11 @@ pub struct App {
     pub hover_popup: bool
     pub drawer_p: u64
     pub drawer_target: u64
+    pub drawer_open_id: i32
     pub popup_p: u64
     pub popup_target: u64
+    pub popup_close_at: u64
+    pub hover_id: i32
     pub pclick_x: i32
     pub pclick_y: i32
     pub popup_w: i32
@@ -73,6 +76,10 @@ pub struct App {
     pub src_track_x: i32
     pub src_track_w: i32
     pub src_track_y: i32
+    pub sink_cx: i32
+    pub sink_cy: i32
+    pub src_cx: i32
+    pub src_cy: i32
 }
 
 pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
@@ -83,8 +90,11 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         hover_popup: false
         drawer_p: 0
         drawer_target: 0
+        drawer_open_id: 0
         popup_p: 0
         popup_target: 0
+        popup_close_at: 0
+        hover_id: 0
         pclick_x: 0
         pclick_y: 0
         popup_w: 0
@@ -121,6 +131,10 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         src_track_x: 0
         src_track_w: 0
         src_track_y: 0
+        sink_cx: 0
+        sink_cy: 0
+        src_cx: 0
+        src_cy: 0
     }
 }
 
@@ -212,7 +226,11 @@ fn parse_layouts(resp: str, mut app: App) {
         }
         .None => 0
     }
-    let start = match find_opt(resp, "\"names\":") {
+    let names_at = match find_opt(resp, "\"names\":") {
+        .Some(p) => p
+        .None => return
+    }
+    let start = match find_from_opt(resp, "[", names_at) {
         .Some(p) => p
         .None => return
     }
@@ -222,6 +240,7 @@ fn parse_layouts(resp: str, mut app: App) {
     }
     let chunk = resp[start..end]
     let count: i32 = 0
+    let label: str = "--"
     let pos: u64 = 0
     loop {
         let q = match find_from_opt(chunk, "\"", pos) {
@@ -233,19 +252,23 @@ fn parse_layouts(resp: str, mut app: App) {
             .None => break
         }
         let name = chunk[q + 1..q2]
-        if name.starts_with("English") {
-            app.lang = "US"
-        } else if name.starts_with("Russian") || name.starts_with("Русск") {
-            app.lang = "RU"
-        } else if name.len >= 2 {
-            app.lang = name[0..2].clone()
+        if count == current {
+            if name.starts_with("English") {
+                label = "US"
+            } else if name.starts_with("Russian") || name.starts_with("Русск") {
+                label = "RU"
+            } else if name.len >= 2 {
+                label = name[0..2].clone()
+            } else {
+                label = name.clone()
+            }
         }
         count += 1
         pos = q2 + 1
     }
     app.lang_count = count
     app.lang_idx = current
-    if count == 0 { app.lang = "--" }
+    app.lang = label
 }
 
 pub fn refresh_niri(mut app: App) needs { Wayland } {
