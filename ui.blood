@@ -708,7 +708,7 @@ fn draw_popup_header(app: App, title: str, pw: i32) needs { Wayland } {
     draw_text(16, 10, pw - 72, 26, title, 16, cfg.popup_fg, 0, true)
     hover_bg(app, 200, pw - 36, 8, 28, 28)
     let xcol = if app.popup_hover_id == 200 { cfg.popup_fg } else { cfg.muted }
-    draw_text(pw - 36, 8, 28, 28, "×", 18, xcol, 1, false)
+    draw_text(pw - 36, 8, 28, 28, "×", 24, xcol, 1, false)
     hit(pw - 36, 8, 28, 28, 200)
     draw_rect(0, 44, pw, 1, hairline(cfg))
 }
