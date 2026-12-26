@@ -608,6 +608,7 @@ fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
         let rows: i32 = if n == 0 { 1 } else if n > 6 { 6 } else { n.to_i32() }
         return 50 + rows * 46 + 44
     }
+    if kind == 5 { return 112 }
     if kind == 4 {
         let mut_h: i32 = 44 + 8
         if Wayland.bb_tray_menu_depth() > 0 { mut_h += 28 }
@@ -685,7 +686,7 @@ fn scroll_step(cfg: Config, name: str) -> i32 {
 }
 
 fn popup_module(id: i32) -> str {
-    if id == 11 { "network" } else if id == 17 { "volume.sink" } else if id == 18 { "volume.source" } else if id == 21 { "notifications" } else { "" }
+    if id == 11 { "network" } else if id == 17 { "volume.sink" } else if id == 18 { "volume.source" } else if id == 21 { "notifications" } else if id == 16 { "backlight" } else { "" }
 }
 
 fn volume_click_for(app: App, name: str) -> str {
@@ -742,6 +743,15 @@ fn draw_popup_audio(mut app: App, pw: i32, ph: i32) needs { Wayland } {
     draw_text(pw - 54, 141, 38, 22, "${app.src_vol}%", 13, cfg.popup_fg, 2, false)
     draw_slider_line(app, app.src_vol, 16, 152, track_w, 204)
     draw_toggle(app, pw, 118, app.src_muted, 203)
+}
+
+fn draw_popup_brightness(app: App, pw: i32, ph: i32) needs { Wayland } {
+    let cfg = app.cfg
+    let _ = ph
+    draw_popup_header(app, "Brightness", pw)
+    draw_text(16, 50, pw - 100, 22, "BRIGHTNESS", 12, cfg.muted, 0, false)
+    draw_text(pw - 74, 50, 58, 22, "${app.backlight}%", 13, cfg.popup_fg, 2, false)
+    draw_slider_line(app, app.backlight, 16, 84, pw - 32, 206)
 }
 
 fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
@@ -866,6 +876,8 @@ pub fn draw_popup(mut app: App) needs { Wayland } {
         draw_popup_notifications(app, pw, ph)
     } else if app.popup == 4 {
         draw_popup_menu(app, pw, ph)
+    } else if app.popup == 5 {
+        draw_popup_brightness(app, pw, ph)
     }
     Wayland.bb_end()
 }
@@ -948,6 +960,14 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
     if ok == 0 { app.popup = 0 }
 }
 
+fn set_backlight(mut app: App, pct: i32) needs { Wayland } {
+    let p = if pct < 0 { 0 } else if pct > 100 { 100 } else { pct }
+    if p != app.backlight {
+        app.backlight = p
+        spawn("brightnessctl set ${p}% >/dev/null 2>&1")
+    }
+}
+
 fn set_sink_vol(mut app: App, pct: i32) needs { Wayland, std.sys.Clock } {
     let p = if pct < 0 { 0 } else if pct > 100 { 100 } else { pct }
     if p != app.sink_vol {
@@ -974,15 +994,20 @@ fn slider_pct(app: App, x: i32, track_x: i32, track_w: i32) -> i32 {
     (rel * 100) / track_w
 }
 
+fn popup_content_x(app: App, x: i32) -> i32 {
+    if app.cfg.pos == 0 { x - app.cfg.gap } else { x }
+}
+
 fn handle_audio_pointer(mut app: App, x: i32, y: i32, is_click: bool, id: i32) needs { Wayland, std.sys.Clock } {
+    let cx = popup_content_x(app, x)
     if is_click {
         if id == 201 {
-            let p = slider_pct(app, x, app.sink_track_x, app.sink_track_w)
+            let p = slider_pct(app, cx, app.sink_track_x, app.sink_track_w)
             set_sink_vol(mut app, p)
             return
         }
         if id == 204 {
-            let p = slider_pct(app, x, app.src_track_x, app.src_track_w)
+            let p = slider_pct(app, cx, app.src_track_x, app.src_track_w)
             set_src_vol(mut app, p)
             return
         }
@@ -991,10 +1016,10 @@ fn handle_audio_pointer(mut app: App, x: i32, y: i32, is_click: bool, id: i32) n
         let sy = app.sink_track_y
         let my = app.src_track_y
         if y >= sy - 24 && y <= sy + 28 {
-            let p = slider_pct(app, x, app.sink_track_x, app.sink_track_w)
+            let p = slider_pct(app, cx, app.sink_track_x, app.sink_track_w)
             set_sink_vol(mut app, p)
         } else if y >= my - 24 && y <= my + 28 {
-            let p = slider_pct(app, x, app.src_track_x, app.src_track_w)
+            let p = slider_pct(app, cx, app.src_track_x, app.src_track_w)
             set_src_vol(mut app, p)
         }
     }
@@ -1035,7 +1060,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
             } else {
                 app.drawer_target = 0
             }
-            let kp: i32 = if id == 11 { 2 } else if id == 17 || id == 18 { 1 } else if id == 21 { 3 } else { 0 }
+            let kp: i32 = if id == 11 { 2 } else if id == 17 || id == 18 { 1 } else if id == 21 { 3 } else if id == 16 { 5 } else { 0 }
             let pname = popup_module(id)
             if kp != 0 && popup_enabled(app.cfg, pname) {
                 if app.popup == kp {
@@ -1064,11 +1089,8 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
             // scroll on bar
             if id == 16 && scroll_enabled(app.cfg, "backlight") {
                 let step = scroll_step(app.cfg, "backlight")
-                let d = if e.value > 0 { "${step}%-" } else { "${step}%+" }
-                spawn("brightnessctl set ${d} >/dev/null 2>&1")
-                // Optimistic update for instant bar feedback; periodic refresh corrects rounding.
-                let nl = if e.value > 0 { app.backlight - step } else { app.backlight + step }
-                app.backlight = if nl < 0 { 0 } else if nl > 100 { 100 } else { nl }
+                let p = if e.value > 0 { app.backlight - step } else { app.backlight + step }
+                set_backlight(mut app, p)
             } else if id == 17 && scroll_enabled(app.cfg, "volume.sink") {
                 let step = scroll_step(app.cfg, "volume.sink")
                 let p = if e.value > 0 { app.sink_vol - step } else { app.sink_vol + step }
@@ -1147,6 +1169,12 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
         if id == 21 {
             if popup_enabled(app.cfg, "notifications") {
                 open_popup(mut app, 3, e.x, e.y, false)
+            }
+            return
+        }
+        if id == 16 {
+            if popup_enabled(app.cfg, "backlight") {
+                open_popup(mut app, 5, e.x, e.y, false)
             }
             return
         }
@@ -1265,6 +1293,19 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
                 app.notif_scroll = 0
                 spawn("makoctl dismiss --all >/dev/null 2>&1")
                 sync_popup_size(mut app)
+            }
+        } else if app.popup == 5 {
+            let cx = popup_content_x(app, e.x)
+            if kind == 1 {
+                if id == 200 {
+                    close_popup(mut app)
+                } else {
+                    let p = slider_pct(app, cx, 16, app.popup_w - 32)
+                    set_backlight(mut app, p)
+                }
+            } else if kind == 3 {
+                let p = slider_pct(app, cx, 16, app.popup_w - 32)
+                set_backlight(mut app, p)
             }
         }
     }
