@@ -1,0 +1,73 @@
+namespace bloodbar
+
+test "parse_color handles rrggbb and rrggbbaa" {
+    assert parse_color("#a6e3a1", 0) == 0xffa6e3a1
+    assert parse_color("#212121d9", 0) == 0xd9212121
+    assert parse_color(" #FFFFFF ", 0) == 0xffffffff
+    assert parse_color("bad", 0x12345678) == 0x12345678
+}
+
+test "parse_config reads bar, style and module lists" {
+    let text = """
+[bar]
+position = "top"
+size = 40
+exclusive = false
+layer = "overlay"
+
+[style]
+background = "#112233cc"
+accent = "#ff0000"
+popup_width = 400
+popup_gap = 10
+font_size = 15
+
+[modules]
+left = ["clock"]
+center = []
+right = ["network", "volume.sink"]
+"""
+    let cfg = parse_config(text) ?? Config.default()
+    assert cfg.pos == 2
+    assert cfg.size == 40
+    assert !cfg.exclusive
+    assert cfg.layer == 3
+    assert cfg.bg == 0xcc112233
+    assert cfg.accent == 0xffff0000
+    assert cfg.popup_width == 400
+    assert cfg.gap == 10
+    assert cfg.font_size == 15
+    assert cfg.left.len() == 1
+    assert cfg.left[0] == "clock"
+    assert cfg.center.len() == 0
+    assert cfg.right.len() == 2
+    assert cfg.right[1] == "volume.sink"
+}
+
+test "parse_config defaults on missing sections and rejects bad TOML" {
+    let cfg = parse_config("") ?? Config.default()
+    assert cfg.pos == 0
+    assert cfg.size == 38
+    assert cfg.font == "JetBrainsMono Nerd Font Propo"
+    assert cfg.right.len() == 8
+    assert parse_config("not = [valid").is_none()
+}
+
+test "position and layer codes cover all variants" {
+    let text = """
+[bar]
+position = "right"
+layer = "bottom"
+"""
+    let cfg = parse_config(text) ?? Config.default()
+    assert cfg.pos == 1
+    assert cfg.layer == 1
+    let text2 = """
+[bar]
+position = "bottom"
+layer = "background"
+"""
+    let cfg2 = parse_config(text2) ?? Config.default()
+    assert cfg2.pos == 3
+    assert cfg2.layer == 0
+}

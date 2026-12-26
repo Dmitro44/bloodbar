@@ -1,0 +1,192 @@
+namespace bloodbar
+
+pub struct Config {
+    pub pos: i32
+    pub size: i32
+    pub mt: i32
+    pub ml: i32
+    pub mr: i32
+    pub mb: i32
+    pub exclusive: bool
+    pub layer: i32
+
+    pub bg: u32
+    pub fg: u32
+    pub accent: u32
+    pub muted: u32
+    pub error: u32
+    pub font: str
+    pub font_size: i32
+    pub clock_size: i32
+    pub padding: i32
+    pub popup_bg: u32
+    pub popup_fg: u32
+    pub popup_border: u32
+    pub popup_width: i32
+    pub gap: i32
+
+    pub left: Vec<str>
+    pub center: Vec<str>
+    pub right: Vec<str>
+}
+
+pub fn Config.default() -> Config {
+    let left: Vec<str> = ["workspaces"]
+    let center: Vec<str> = ["clock"]
+    let right: Vec<str> = ["network", "system", "backlight", "volume.sink", "volume.source", "battery", "language", "notifications"]
+    Config {
+        pos: 0
+        size: 38
+        mt: 0
+        ml: 0
+        mr: 0
+        mb: 0
+        exclusive: true
+        layer: 2
+        bg: 0xd9212121
+        fg: 0xffffffff
+        accent: 0xffa6e3a1
+        muted: 0xff585b70
+        error: 0xfff38ba8
+        font: "JetBrainsMono Nerd Font Propo"
+        font_size: 16
+        clock_size: 18
+        padding: 6
+        popup_bg: 0xf2212121
+        popup_fg: 0xffffffff
+        popup_border: 0xff585b70
+        popup_width: 320
+        gap: 6
+        left
+        center
+        right
+    }
+}
+
+priv fn hex_digit(b: u8) -> u32 {
+    if b >= '0' && b <= '9' {
+        (b - '0').to_u32()
+    } else if b >= 'a' && b <= 'f' {
+        (b - 'a').to_u32() + 10u32
+    } else if b >= 'A' && b <= 'F' {
+        (b - 'A').to_u32() + 10u32
+    } else {
+        0u32
+    }
+}
+
+priv fn hex_byte(s: str, at: u64) -> u32 {
+    (hex_digit(s.byte(at)) * 16u32) + hex_digit(s.byte(at + 1u64))
+}
+
+pub fn parse_color(raw: str, def: u32) -> u32 {
+    let s = raw.trim()
+    if !s.starts_with("#") { return def }
+    if s.len() == 7u64 {
+        let r = hex_byte(s, 1u64)
+        let g = hex_byte(s, 3u64)
+        let b = hex_byte(s, 5u64)
+        let full: u32 = 0xffu32
+        (full << 24u32) | (r << 16u32) | (g << 8u32) | b
+    } else if s.len() == 9u64 {
+        let r = hex_byte(s, 1u64)
+        let g = hex_byte(s, 3u64)
+        let b = hex_byte(s, 5u64)
+        let a = hex_byte(s, 7u64)
+        (a << 24u32) | (r << 16u32) | (g << 8u32) | b
+    } else {
+        def
+    }
+}
+
+priv fn empty_table() -> toml.Value {
+    toml.Value.Table { entries: Vec.new() }
+}
+
+priv fn table_or(root: toml.Value, key: str) -> toml.Value {
+    match root.get_table(key) {
+        .Some(t) => t
+        .None => empty_table()
+    }
+}
+
+priv fn str_or(root: toml.Value, key: str, def: str) -> str {
+    match root.get_str(key) {
+        .Some(s) => s
+        .None => def.clone()
+    }
+}
+
+priv fn int_or(root: toml.Value, key: str, def: i32) -> i32 {
+    match root.get_int(key) {
+        .Some(n) => {
+            if n < -2147483648 || n > 2147483647 { def } else { n.to_i32() }
+        }
+        .None => def
+    }
+}
+
+priv fn bool_or(root: toml.Value, key: str, def: bool) -> bool {
+    match root.get_bool(key) {
+        .Some(b) => b
+        .None => def
+    }
+}
+
+priv fn list_or(root: toml.Value, key: str, def: Vec<str>) -> Vec<str> {
+    let arr = match root.get_array(key) {
+        .Some(a) => a
+        .None => return def.clone()
+    }
+    let out: Vec<str> = []
+    for item in arr {
+        if item is .Str { v: s } {
+            out.push(s.clone())
+        }
+    }
+    out
+}
+
+priv fn position_code(s: str) -> i32 {
+    if s == "right" { 1 } else if s == "top" { 2 } else if s == "bottom" { 3 } else { 0 }
+}
+
+priv fn layer_code(s: str) -> i32 {
+    if s == "background" { 0 } else if s == "bottom" { 1 } else if s == "overlay" { 3 } else { 2 }
+}
+
+pub fn parse_config(text: str) -> Option<Config> {
+    let doc = try { toml.parse(text)? } catch { toml.Error { .. } => return .None }
+    let bar = table_or(doc, "bar")
+    let style = table_or(doc, "style")
+    let modules = table_or(doc, "modules")
+    let base = Config.default()
+    let cfg = Config {
+        pos: position_code(str_or(bar, "position", "left"))
+        size: int_or(bar, "size", base.size)
+        mt: int_or(bar, "margin_top", base.mt)
+        ml: int_or(bar, "margin_left", base.ml)
+        mr: int_or(bar, "margin_right", base.mr)
+        mb: int_or(bar, "margin_bottom", base.mb)
+        exclusive: bool_or(bar, "exclusive", base.exclusive)
+        layer: layer_code(str_or(bar, "layer", "top"))
+        bg: parse_color(str_or(style, "background", "#212121d9"), base.bg)
+        fg: parse_color(str_or(style, "foreground", "#ffffff"), base.fg)
+        accent: parse_color(str_or(style, "accent", "#a6e3a1"), base.accent)
+        muted: parse_color(str_or(style, "muted", "#585b70"), base.muted)
+        error: parse_color(str_or(style, "error", "#f38ba8"), base.error)
+        font: str_or(style, "font", "JetBrainsMono Nerd Font Propo")
+        font_size: int_or(style, "font_size", base.font_size)
+        clock_size: int_or(style, "clock_size", base.clock_size)
+        padding: int_or(style, "padding", base.padding)
+        popup_bg: parse_color(str_or(style, "popup_background", "#212121f2"), base.popup_bg)
+        popup_fg: parse_color(str_or(style, "popup_foreground", "#ffffff"), base.popup_fg)
+        popup_border: parse_color(str_or(style, "popup_border", "#585b70"), base.popup_border)
+        popup_width: int_or(style, "popup_width", base.popup_width)
+        gap: int_or(style, "popup_gap", base.gap)
+        left: list_or(modules, "left", base.left)
+        center: list_or(modules, "center", base.center)
+        right: list_or(modules, "right", base.right)
+    }
+    .Some(cfg)
+}

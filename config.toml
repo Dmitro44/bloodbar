@@ -1,0 +1,46 @@
+# bloodbar configuration (TOML). Hot-reloaded every second, including style values.
+
+[bar]
+position = "left"   # left | right | top | bottom
+size = 38           # bar thickness in logical pixels
+margin_top = 0
+margin_left = 0
+margin_right = 0
+margin_bottom = 0
+exclusive = true    # reserve screen space (layer-shell exclusive zone)
+layer = "top"       # background | bottom | top | overlay
+
+[style]
+background = "#212121d9"        # RRGGBBAA; 0.85 alpha over #212121
+foreground = "#ffffff"
+accent = "#a6e3a1"
+muted = "#585b70"
+error = "#f38ba8"
+font = "JetBrainsMono Nerd Font Propo"
+font_size = 16
+clock_size = 18
+padding = 6
+popup_background = "#212121f2"
+popup_foreground = "#ffffff"
+popup_border = "#585b70"
+popup_width = 320
+popup_gap = 6
+
+[modules]
+# For vertical bars (left/right): left = top group, center = middle, right = bottom group.
+# For horizontal bars (top/bottom): left = left group, center = middle, right = right group.
+# Supported: workspaces, clock, network, system-expander (hover drawer with cpu/memory/temperature),
+# system, cpu, memory, temperature, system-icon, backlight, volume.sink, volume.source,
+# battery, language, notifications.
+left = ["workspaces"]
+center = ["clock"]
+right = [
+  "network",
+  "system-expander",
+  "backlight",
+  "volume.sink",
+  "volume.source",
+  "battery",
+  "language",
+  "notifications",
+]
