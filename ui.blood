@@ -1141,7 +1141,9 @@ fn draw_popup_weather(app: App, pw: i32, ph: i32) needs { Wayland } {
 
 fn draw_popup_menu(app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
-    draw_popup_header(app, "Menu", pw)
+    let raw_title = tray_menu_title()
+    let title = if raw_title.is_empty() { "Menu" } else { trunc(raw_title, 24) }
+    draw_popup_header(app, title, pw)
     let mut_y: i32 = 44
     if Wayland.bb_tray_menu_depth() > 0 {
         hover_bg(app, 499, 8, mut_y, pw - 16, 28)
@@ -1676,7 +1678,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 let (ny, nm) = cal_shift_month(app.cal_y, app.cal_m, delta)
                 app.cal_y = ny
                 app.cal_m = nm
-                app.popup_hover_id = 0
+                app.popup_hover_id = id
                 sync_popup_size(mut app)
             }
         }

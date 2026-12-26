@@ -23,6 +23,7 @@ struct tray_item {
     char icon_name[192];
     char icon_theme_path[PATH_MAX];
     char title[192];
+    char id[192];
     char status[32];
     char menu_path[192];
     int item_is_menu;
@@ -256,6 +257,10 @@ static int parse_properties_reply(DBusMessage *reply, struct tray_item *it) {
             const char *s = NULL;
             dbus_message_iter_get_basic(&var, &s);
             if (s) snprintf(it->title, sizeof(it->title), "%s", s);
+        } else if (!strcmp(key, "Id") && vt == DBUS_TYPE_STRING) {
+            const char *s = NULL;
+            dbus_message_iter_get_basic(&var, &s);
+            if (s) snprintf(it->id, sizeof(it->id), "%s", s);
         } else if (!strcmp(key, "Status") && vt == DBUS_TYPE_STRING) {
             const char *s = NULL;
             dbus_message_iter_get_basic(&var, &s);
@@ -296,6 +301,7 @@ static int tray_fetch(struct tray_item *it) {
     it->icon_name[0] = 0;
     it->icon_theme_path[0] = 0;
     it->title[0] = 0;
+    it->id[0] = 0;
     it->status[0] = 0;
     it->menu_path[0] = 0;
     it->item_is_menu = 0;
@@ -659,6 +665,7 @@ static int g_menu_view_items[MAX_MENU_NODES];
 static int g_menu_view_n;
 static char g_menu_service[192];
 static char g_menu_path[192];
+static char g_menu_title[192];
 
 static void menu_clean_label(const char *src, char *dst, size_t cap) {
     size_t o = 0;
@@ -815,7 +822,19 @@ int bb_tray_menu_open(int idx) {
     if (!g_conn || real < 0) return 0;
     struct tray_item *it = &g_items[real];
     if (!it->menu_path[0]) return 0;
-    return tray_menu_fetch(it->service, it->menu_path);
+    int n = tray_menu_fetch(it->service, it->menu_path);
+    if (n > 0) {
+        const char *name = it->title[0] ? it->title : (it->id[0] ? it->id : "Menu");
+        snprintf(g_menu_title, sizeof(g_menu_title), "%s", name);
+    }
+    return n;
+}
+
+int bb_tray_menu_title(char *out, size_t cap) {
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    snprintf(out, cap, "%s", g_menu_title);
+    return (int)strlen(out);
 }
 
 int bb_tray_menu_count(void) { return g_menu_view_n; }
