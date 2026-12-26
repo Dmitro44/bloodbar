@@ -608,15 +608,263 @@ int bb_tray_icon(int idx, int x, int y, int size, void *cr_ptr) {
     return 1;
 }
 
-void bb_tray_click(int idx, int right) {
-    if (!g_conn || idx < 0 || idx >= g_nitems) return;
+
+#define MAX_MENU_NODES 256
+struct menu_node {
+    int32_t id;
+    char label[192];
+    int enabled;
+    int visible;
+    int separator;
+    int submenu;
+    int first_child;
+    int next_sibling;
+};
+static struct menu_node g_menu_nodes[MAX_MENU_NODES];
+static int g_menu_n;
+static int g_menu_root = -1;
+static int g_menu_view = -1;
+static int g_menu_stack[16];
+static int g_menu_depth;
+static int g_menu_view_items[MAX_MENU_NODES];
+static int g_menu_view_n;
+static char g_menu_service[192];
+static char g_menu_path[192];
+
+static void menu_clean_label(const char *src, char *dst, size_t cap) {
+    size_t o = 0;
+    for (size_t i = 0; src && src[i] && o + 1 < cap; i++) {
+        if (src[i] == '_') {
+            if (src[i + 1] == '_') { dst[o++] = '_'; i++; }
+            continue;
+        }
+        dst[o++] = src[i];
+    }
+    dst[o] = '\0';
+}
+
+static void menu_parse_props(DBusMessageIter *props, struct menu_node *n) {
+    if (dbus_message_iter_get_arg_type(props) != DBUS_TYPE_ARRAY) return;
+    DBusMessageIter arr, ent;
+    dbus_message_iter_recurse(props, &arr);
+    while (dbus_message_iter_get_arg_type(&arr) == DBUS_TYPE_DICT_ENTRY) {
+        dbus_message_iter_recurse(&arr, &ent);
+        const char *key = NULL;
+        if (dbus_message_iter_get_arg_type(&ent) == DBUS_TYPE_STRING)
+            dbus_message_iter_get_basic(&ent, &key);
+        dbus_message_iter_next(&ent);
+        if (key && dbus_message_iter_get_arg_type(&ent) == DBUS_TYPE_VARIANT) {
+            DBusMessageIter var;
+            dbus_message_iter_recurse(&ent, &var);
+            int vt = dbus_message_iter_get_arg_type(&var);
+            if (!strcmp(key, "label") && vt == DBUS_TYPE_STRING) {
+                const char *s = NULL;
+                dbus_message_iter_get_basic(&var, &s);
+                if (s) menu_clean_label(s, n->label, sizeof(n->label));
+            } else if (!strcmp(key, "enabled") && vt == DBUS_TYPE_BOOLEAN) {
+                dbus_bool_t b = TRUE;
+                dbus_message_iter_get_basic(&var, &b);
+                n->enabled = b ? 1 : 0;
+            } else if (!strcmp(key, "visible") && vt == DBUS_TYPE_BOOLEAN) {
+                dbus_bool_t b = TRUE;
+                dbus_message_iter_get_basic(&var, &b);
+                n->visible = b ? 1 : 0;
+            } else if (!strcmp(key, "type") && vt == DBUS_TYPE_STRING) {
+                const char *s = NULL;
+                dbus_message_iter_get_basic(&var, &s);
+                if (s && !strcmp(s, "separator")) n->separator = 1;
+            } else if (!strcmp(key, "children-display") && vt == DBUS_TYPE_STRING) {
+                const char *s = NULL;
+                dbus_message_iter_get_basic(&var, &s);
+                if (s && !strcmp(s, "submenu")) n->submenu = 1;
+            }
+        }
+        dbus_message_iter_next(&arr);
+    }
+}
+
+static int menu_parse_node(DBusMessageIter *st_in, int parent, int *prev_sib) {
+    if (g_menu_n >= MAX_MENU_NODES) return -1;
+    int idx = g_menu_n++;
+    struct menu_node *n = &g_menu_nodes[idx];
+    memset(n, 0, sizeof(*n));
+    n->enabled = 1;
+    n->visible = 1;
+    n->first_child = -1;
+    n->next_sibling = -1;
+    DBusMessageIter st = *st_in;
+    if (dbus_message_iter_get_arg_type(&st) == DBUS_TYPE_INT32) {
+        dbus_message_iter_get_basic(&st, &n->id);
+        dbus_message_iter_next(&st);
+    }
+    if (dbus_message_iter_get_arg_type(&st) == DBUS_TYPE_ARRAY) {
+        menu_parse_props(&st, n);
+        dbus_message_iter_next(&st);
+    }
+    if (parent >= 0) {
+        if (prev_sib && *prev_sib >= 0) g_menu_nodes[*prev_sib].next_sibling = idx;
+        else g_menu_nodes[parent].first_child = idx;
+        if (prev_sib) *prev_sib = idx;
+    }
+    if (dbus_message_iter_get_arg_type(&st) == DBUS_TYPE_ARRAY) {
+        DBusMessageIter carr;
+        dbus_message_iter_recurse(&st, &carr);
+        int last = -1;
+        while (dbus_message_iter_get_arg_type(&carr) == DBUS_TYPE_VARIANT) {
+            DBusMessageIter var;
+            dbus_message_iter_recurse(&carr, &var);
+            if (dbus_message_iter_get_arg_type(&var) == DBUS_TYPE_STRUCT) {
+                DBusMessageIter cst;
+                dbus_message_iter_recurse(&var, &cst);
+                menu_parse_node(&cst, idx, &last);
+            }
+            dbus_message_iter_next(&carr);
+        }
+    }
+    return idx;
+}
+
+static void menu_build_view(void) {
+    g_menu_view_n = 0;
+    if (g_menu_view < 0 || g_menu_view >= g_menu_n) return;
+    for (int c = g_menu_nodes[g_menu_view].first_child; c >= 0; c = g_menu_nodes[c].next_sibling) {
+        if (!g_menu_nodes[c].visible) continue;
+        if (g_menu_view_n < MAX_MENU_NODES) g_menu_view_items[g_menu_view_n++] = c;
+    }
+}
+
+static int tray_menu_fetch(const char *service, const char *path) {
+    if (!g_conn) return 0;
+    DBusMessage *about = dbus_message_new_method_call(service, path, "com.canonical.dbusmenu", "AboutToShow");
+    if (about) {
+        dbus_int32_t zero = 0;
+        dbus_message_append_args(about, DBUS_TYPE_INT32, &zero, DBUS_TYPE_INVALID);
+        DBusError e;
+        dbus_error_init(&e);
+        DBusMessage *r = dbus_connection_send_with_reply_and_block(g_conn, about, 300, &e);
+        if (r) dbus_message_unref(r);
+        dbus_error_free(&e);
+        dbus_message_unref(about);
+    }
+    DBusMessage *m = dbus_message_new_method_call(service, path, "com.canonical.dbusmenu", "GetLayout");
+    if (!m) return 0;
+    DBusMessageIter it, arr;
+    dbus_message_iter_init_append(m, &it);
+    dbus_int32_t parent_id = 0, depth = -1;
+    dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &parent_id);
+    dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &depth);
+    dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "s", &arr);
+    dbus_message_iter_close_container(&it, &arr);
+    DBusError err;
+    dbus_error_init(&err);
+    DBusMessage *reply = dbus_connection_send_with_reply_and_block(g_conn, m, 500, &err);
+    dbus_message_unref(m);
+    if (!reply) { dbus_error_free(&err); return 0; }
+    dbus_error_free(&err);
+    g_menu_n = 0;
+    g_menu_root = -1;
+    DBusMessageIter rit, lst;
+    if (dbus_message_iter_init(reply, &rit)) {
+        if (dbus_message_iter_get_arg_type(&rit) == DBUS_TYPE_UINT32) dbus_message_iter_next(&rit);
+        if (dbus_message_iter_get_arg_type(&rit) == DBUS_TYPE_STRUCT) {
+            dbus_message_iter_recurse(&rit, &lst);
+            g_menu_root = menu_parse_node(&lst, -1, NULL);
+        }
+    }
+    dbus_message_unref(reply);
+    if (g_menu_root < 0) return 0;
+    snprintf(g_menu_service, sizeof(g_menu_service), "%s", service);
+    snprintf(g_menu_path, sizeof(g_menu_path), "%s", path);
+    g_menu_view = g_menu_root;
+    g_menu_depth = 0;
+    menu_build_view();
+    return g_menu_view_n;
+}
+
+int bb_tray_menu_open(int idx) {
+    if (!g_conn || idx < 0 || idx >= g_nitems) return 0;
+    struct tray_item *it = &g_items[idx];
+    if (!it->menu_path[0]) return 0;
+    return tray_menu_fetch(it->service, it->menu_path);
+}
+
+int bb_tray_menu_count(void) { return g_menu_view_n; }
+int bb_tray_menu_depth(void) { return g_menu_depth; }
+
+int bb_tray_menu_item_kind(int i) {
+    if (i < 0 || i >= g_menu_view_n) return 0;
+    struct menu_node *n = &g_menu_nodes[g_menu_view_items[i]];
+    return (n->enabled ? 1 : 0) | (n->separator ? 2 : 0) | (n->submenu ? 4 : 0);
+}
+
+int bb_tray_menu_item_label(int i, char *out, size_t cap) {
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (i < 0 || i >= g_menu_view_n) return 0;
+    struct menu_node *n = &g_menu_nodes[g_menu_view_items[i]];
+    snprintf(out, cap, "%s", n->label);
+    return (int)strlen(out);
+}
+
+int bb_tray_menu_activate(int i) {
+    if (i < 0 || i >= g_menu_view_n) return 0;
+    int node_idx = g_menu_view_items[i];
+    struct menu_node *n = &g_menu_nodes[node_idx];
+    if (n->separator || !n->enabled) return 1;
+    if (n->submenu) {
+        if (g_menu_depth < 16) g_menu_stack[g_menu_depth++] = g_menu_view;
+        g_menu_view = node_idx;
+        menu_build_view();
+        return 1;
+    }
+    if (g_conn && g_menu_service[0] && g_menu_path[0]) {
+        DBusMessage *m = dbus_message_new_method_call(g_menu_service, g_menu_path,
+            "com.canonical.dbusmenu", "Event");
+        if (m) {
+            DBusMessageIter it, var;
+            dbus_message_iter_init_append(m, &it);
+            dbus_int32_t id = n->id;
+            dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &id);
+            const char *ev = "clicked";
+            dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &ev);
+            dbus_message_iter_open_container(&it, DBUS_TYPE_VARIANT, "i", &var);
+            dbus_int32_t zero = 0;
+            dbus_message_iter_append_basic(&var, DBUS_TYPE_INT32, &zero);
+            dbus_message_iter_close_container(&it, &var);
+            dbus_uint32_t ts = 0;
+            dbus_message_iter_append_basic(&it, DBUS_TYPE_UINT32, &ts);
+            dbus_connection_send(g_conn, m, NULL);
+            dbus_message_unref(m);
+            dbus_connection_flush(g_conn);
+        }
+    }
+    return 0;
+}
+
+int bb_tray_menu_back(void) {
+    if (g_menu_depth <= 0) return 0;
+    g_menu_view = g_menu_stack[--g_menu_depth];
+    menu_build_view();
+    return 1;
+}
+
+int bb_tray_click(int idx, int right) {
+    if (!g_conn || idx < 0 || idx >= g_nitems) return 0;
     struct tray_item *it = &g_items[idx];
     const char *member = right ? "ContextMenu" : "Activate";
     DBusMessage *m = dbus_message_new_method_call(it->service, it->path, SNI_IFACE, member);
-    if (!m) return;
+    if (!m) return 0;
     dbus_int32_t x = 0, y = 0;
     dbus_message_append_args(m, DBUS_TYPE_INT32, &x, DBUS_TYPE_INT32, &y, DBUS_TYPE_INVALID);
-    dbus_connection_send(g_conn, m, NULL);
+    DBusError err;
+    dbus_error_init(&err);
+    DBusMessage *reply = dbus_connection_send_with_reply_and_block(g_conn, m, 250, &err);
+    int ok = 0;
+    if (reply) {
+        if (dbus_message_get_type(reply) != DBUS_MESSAGE_TYPE_ERROR) ok = 1;
+        dbus_message_unref(reply);
+    }
+    dbus_error_free(&err);
     dbus_message_unref(m);
-    dbus_connection_flush(g_conn);
+    return ok;
 }

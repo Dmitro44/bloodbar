@@ -34,6 +34,7 @@ pub struct App {
     pub audio_refresh_at: u64
     pub audio_ignore_until: u64
     pub notif_cleared_id: i64
+    pub tray_menu_rows: i32
     pub hover_id: i32
     pub pclick_x: i32
     pub pclick_y: i32
@@ -101,6 +102,7 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         audio_refresh_at: 0
         audio_ignore_until: 0
         notif_cleared_id: 0
+        tray_menu_rows: 0
         hover_id: 0
         pclick_x: 0
         pclick_y: 0

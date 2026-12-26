@@ -45,7 +45,14 @@ pub extern service Wayland {
     fn bb_spawn(cmd: [u8]) = "bb_spawn";
     fn bb_tray_count() -> i32 = "bb_tray_count";
     fn bb_tray_draw(idx: i32, x: i32, y: i32, size: i32) -> i32 = "bb_tray_draw";
-    fn bb_tray_activate(idx: i32, right: i32) = "bb_tray_activate";
+    fn bb_tray_activate(idx: i32, right: i32) -> i32 = "bb_tray_activate";
+    fn bb_tray_menu_open(idx: i32) -> i32 = "bb_tray_menu_open";
+    fn bb_tray_menu_count() -> i32 = "bb_tray_menu_count";
+    fn bb_tray_menu_depth() -> i32 = "bb_tray_menu_depth";
+    fn bb_tray_menu_item_kind(i: i32) -> i32 = "bb_tray_menu_item_kind";
+    fn bb_tray_menu_item_label(i: i32, mut out: [u8]) -> i32 = "bb_tray_menu_item_label";
+    fn bb_tray_menu_activate(i: i32) -> i32 = "bb_tray_menu_activate";
+    fn bb_tray_menu_back() -> i32 = "bb_tray_menu_back";
     fn bb_notif_cleared_load() -> i64 = "bb_notif_cleared_load";
     fn bb_notif_cleared_save(id: i64) = "bb_notif_cleared_save";
 }
@@ -95,6 +102,15 @@ pub fn niri_request(req: str) -> str needs { Wayland } {
     let out = buf.slice_mut(0, ulen)
     let s = std.bytes.to_str(out) ?? ""
     s
+}
+
+pub fn tray_menu_label(i: i32) -> str needs { Wayland } {
+    let buf = Vec.zeroed_u8(256)
+    let slice = buf.slice_mut(0, 256)
+    let n = Wayland.bb_tray_menu_item_label(i, mut slice)
+    if n <= 0 { return "" }
+    let out = buf.slice_mut(0, n.to_u64())
+    std.bytes.to_str(out) ?? ""
 }
 
 pub fn spawn(cmd: str) needs { Wayland } {

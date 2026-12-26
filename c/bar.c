@@ -138,7 +138,7 @@ void bb_tray_dispatch(void);
 int bb_tray_take_changed(void);
 int bb_tray_count(void);
 int bb_tray_icon(int idx, int x, int y, int size, void *cr);
-void bb_tray_click(int idx, int right);
+int bb_tray_click(int idx, int right);
 
 static void notif_state_path(char *out, size_t cap) {
     const char *rt = getenv("XDG_RUNTIME_DIR");
@@ -171,8 +171,8 @@ int bb_tray_draw(int idx, int x, int y, int size) {
     return bb_tray_icon(idx, x, y, size, S.cr);
 }
 
-void bb_tray_activate(int idx, int right) {
-    bb_tray_click(idx, right);
+int bb_tray_activate(int idx, int right) {
+    return bb_tray_click(idx, right);
 }
 
 static void emit(int kind, int surface, int id, int x, int y, int value) {
