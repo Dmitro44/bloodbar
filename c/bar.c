@@ -241,6 +241,7 @@ static void popup_configure(void *data, struct zwlr_layer_surface_v1 *layer,
                             uint32_t serial, uint32_t width, uint32_t height) {
     (void)data;
     zwlr_layer_surface_v1_ack_configure(layer, serial);
+    if (!S.popup_visible) return;
     int w = width > 0 ? (int)width : S.popup_w;
     int h = height > 0 ? (int)height : S.popup_h;
     if (!S.popup_configured || w != S.popup_w || h != S.popup_h) {
@@ -566,6 +567,26 @@ static void handle_audio_watch(void) {
     if (changed) emit(13, 0, 0, 0, 0, 0);
 }
 
+static int create_popup_shell(void) {
+    if (S.popup_surf && S.popup_layer) return 1;
+    S.popup_surf = wl_compositor_create_surface(S.comp);
+    if (!S.popup_surf) return 0;
+    wl_surface_add_listener(S.popup_surf, &surface_listener, NULL);
+    S.popup_layer = zwlr_layer_shell_v1_get_layer_surface(S.layer_shell, S.popup_surf, NULL,
+                                                          (uint32_t)S.layer_kind, "bloodbar-popup");
+    if (!S.popup_layer) { wl_surface_destroy(S.popup_surf); S.popup_surf = NULL; return 0; }
+    zwlr_layer_surface_v1_set_anchor(S.popup_layer,
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
+    zwlr_layer_surface_v1_set_size(S.popup_layer, 1, 1);
+    zwlr_layer_surface_v1_set_exclusive_zone(S.popup_layer, -1);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(S.popup_layer,
+        ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+    zwlr_layer_surface_v1_add_listener(S.popup_layer, &popup_listener, NULL);
+    wl_surface_commit(S.popup_surf);
+    wl_display_flush(S.dpy);
+    return 1;
+}
+
 int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, int layer) {
     memset(&S, 0, sizeof(S));
     S.niri_fd = -1;
@@ -586,6 +607,7 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
         fprintf(stderr, "bloodbar: compositor lacks wl_compositor/wl_shm/zwlr_layer_shell_v1\n");
         return 0;
     }
+    if (!create_popup_shell()) return 0;
     if (!create_bar()) return 0;
     wl_display_roundtrip(S.dpy);
     wl_display_roundtrip(S.dpy);
@@ -890,36 +912,31 @@ static int clamp_int(int v, int lo, int hi) {
 
 int bb_popup_show(int pw, int ph, int gap, int click_x, int click_y) {
     if (!S.comp || !S.layer_shell || pw <= 0 || ph <= 0) return 0;
-    if (S.popup_visible) {
-        // Reuse the popup if same size/position request is close enough? For simplicity recreate.
-        zwlr_layer_surface_v1_destroy(S.popup_layer);
-        S.popup_layer = NULL;
-        wl_surface_destroy(S.popup_surf);
-        S.popup_surf = NULL;
-        S.popup_visible = 0;
-        S.popup_configured = 0;
-    }
+    if (!create_popup_shell()) return 0;
     int sw = S.out_w > 0 ? S.out_w : 1920;
     int sh = S.out_h > 0 ? S.out_h : 1080;
     int bar_size = S.cfg_size;
     uint32_t anchor = 0;
     int mtop = 0, mright = 0, mbottom = 0, mleft = 0;
-    if (S.cfg_pos == 0) { // bar on left -> popup to the right
-        anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
-        mleft = bar_size + gap;
-        mtop = clamp_int(click_y - ph / 2, gap, sh - ph - gap);
-        anchor |= 0;
-    } else if (S.cfg_pos == 1) { // bar on right -> popup to the left
+    if (S.cfg_pos == 0) { // bar on left -> popup final at right of bar
         anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-        mright = bar_size + gap;
+        mright = sw - (bar_size + gap) - pw;
+        if (mright < 0) mright = 0;
         mtop = clamp_int(click_y - ph / 2, gap, sh - ph - gap);
-    } else if (S.cfg_pos == 2) { // bar on top -> popup below
+    } else if (S.cfg_pos == 1) { // bar on right -> popup final at left of bar
         anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
-        mtop = bar_size + gap;
-        mleft = clamp_int(click_x - pw / 2, gap, sw - pw - gap);
-    } else { // bar on bottom -> popup above
+        mleft = sw - (bar_size + gap) - pw;
+        if (mleft < 0) mleft = 0;
+        mtop = clamp_int(click_y - ph / 2, gap, sh - ph - gap);
+    } else if (S.cfg_pos == 2) { // bar on top -> popup final below bar
         anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
-        mbottom = bar_size + gap;
+        mbottom = sh - (bar_size + gap) - ph;
+        if (mbottom < 0) mbottom = 0;
+        mleft = clamp_int(click_x - pw / 2, gap, sw - pw - gap);
+    } else { // bar on bottom -> popup final above bar
+        anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+        mtop = sh - (bar_size + gap) - ph;
+        if (mtop < 0) mtop = 0;
         mleft = clamp_int(click_x - pw / 2, gap, sw - pw - gap);
     }
     S.popup_w = pw; S.popup_h = ph;
@@ -927,28 +944,27 @@ int bb_popup_show(int pw, int ph, int gap, int click_x, int click_y) {
     S.popup_anchor = anchor;
     S.popup_base_mt = mtop; S.popup_base_mr = mright;
     S.popup_base_mb = mbottom; S.popup_base_ml = mleft;
-    S.popup_surf = wl_compositor_create_surface(S.comp);
-    wl_surface_add_listener(S.popup_surf, &surface_listener, NULL);
-    S.popup_layer = zwlr_layer_shell_v1_get_layer_surface(S.layer_shell, S.popup_surf, NULL,
-                                                          (uint32_t)S.layer_kind, "bloodbar-popup");
     zwlr_layer_surface_v1_set_anchor(S.popup_layer, anchor);
     zwlr_layer_surface_v1_set_margin(S.popup_layer, mtop, mright, mbottom, mleft);
     zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)pw, (uint32_t)ph);
     zwlr_layer_surface_v1_set_exclusive_zone(S.popup_layer, -1);
-    zwlr_layer_surface_v1_set_keyboard_interactivity(S.popup_layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
-    zwlr_layer_surface_v1_add_listener(S.popup_layer, &popup_listener, NULL);
-    wl_surface_commit(S.popup_surf);
-    wl_display_flush(S.dpy);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(S.popup_layer,
+        ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
     S.popup_visible = 1;
     S.popup_configured = 0;
     S.popup_nhits = 0;
+    wl_surface_attach(S.popup_surf, NULL, 0, 0);
+    wl_surface_commit(S.popup_surf);
+    wl_display_flush(S.dpy);
     return 1;
 }
 
 void bb_popup_hide(void) {
     if (!S.popup_visible) return;
-    if (S.popup_layer) { zwlr_layer_surface_v1_destroy(S.popup_layer); S.popup_layer = NULL; }
-    if (S.popup_surf) { wl_surface_destroy(S.popup_surf); S.popup_surf = NULL; }
+    if (S.popup_surf) {
+        wl_surface_attach(S.popup_surf, NULL, 0, 0);
+        wl_surface_commit(S.popup_surf);
+    }
     S.popup_visible = 0;
     S.popup_configured = 0;
     S.popup_nhits = 0;
@@ -962,22 +978,19 @@ int bb_popup_resize(int pw, int ph) {
     return bb_popup_show(pw, ph, S.popup_gap, S.popup_click_x, S.popup_click_y);
 }
 
-// progress 0..1000: 0 = tucked toward the bar, 1000 = fully out.
+// progress 0..1000: 0 = fully tucked under the bar, 1000 = final position.
 void bb_popup_progress(int progress) {
     if (!S.popup_layer || progress < 0) return;
     if (progress > 1000) progress = 1000;
-    const int SLIDE = 24;
-    int off = (SLIDE * (1000 - progress)) / 1000;
+    int travel = (S.cfg_pos == 0 || S.cfg_pos == 1) ? (S.popup_w + S.popup_gap)
+                                                     : (S.popup_h + S.popup_gap);
+    int off = (travel * (1000 - progress)) / 1000;
     int mtop = S.popup_base_mt, mright = S.popup_base_mr;
     int mbottom = S.popup_base_mb, mleft = S.popup_base_ml;
-    if (S.cfg_pos == 0) mleft -= off;
-    else if (S.cfg_pos == 1) mright -= off;
-    else if (S.cfg_pos == 2) mtop -= off;
-    else mbottom -= off;
-    if (mleft < 0) mleft = 0;
-    if (mright < 0) mright = 0;
-    if (mtop < 0) mtop = 0;
-    if (mbottom < 0) mbottom = 0;
+    if (S.cfg_pos == 0) mright += off;
+    else if (S.cfg_pos == 1) mleft += off;
+    else if (S.cfg_pos == 2) mbottom += off;
+    else mtop += off;
     zwlr_layer_surface_v1_set_margin(S.popup_layer, mtop, mright, mbottom, mleft);
 }
 
