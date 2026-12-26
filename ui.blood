@@ -308,6 +308,7 @@ fn module_color(app: App, name: str) -> u32 {
 }
 
 fn module_hit_id(name: str) -> i32 {
+    if name == "date" { return 22 }
     if name == "language" { return 20 }
     if name == "network" { return 11 }
     if name == "notifications" { return 21 }
@@ -653,6 +654,7 @@ fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
         return 50 + rows * 46 + 44
     }
     if kind == 5 { return 112 }
+    if kind == 6 { return 288 }
     if kind == 4 {
         let mut_h: i32 = 44 + 8
         if Wayland.bb_tray_menu_depth() > 0 { mut_h += 28 }
@@ -732,7 +734,7 @@ fn scroll_step(cfg: Config, name: str) -> i32 {
 }
 
 fn popup_module(id: i32) -> str {
-    if id == 11 { "network" } else if id == 17 { "volume.sink" } else if id == 18 { "volume.source" } else if id == 21 { "notifications" } else if id == 16 { "backlight" } else { "" }
+    if id == 11 { "network" } else if id == 17 { "volume.sink" } else if id == 18 { "volume.source" } else if id == 21 { "notifications" } else if id == 16 { "backlight" } else if id == 22 { "date" } else { "" }
 }
 
 fn volume_click_for(app: App, name: str) -> str {
@@ -906,6 +908,87 @@ fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
     hit(tx - 6, ty - 4, tw + 12, th + 8, 250)
 }
 
+fn cal_days_in_month(y: i32, m: i32) -> i32 {
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+    if m == 2 {
+        if leap { 29 } else { 28 }
+    } else if m == 4 || m == 6 || m == 9 || m == 11 {
+        30
+    } else {
+        31
+    }
+}
+
+fn cal_first_weekday(y: i32, m: i32) -> i32 {
+    let d = try { std.time.date(y, std.time.Month(m.to_u8()), std.time.Day(1))? } catch { std.Malformed { .. } => return 0 }
+    match std.time.weekday(d) {
+        .Mon => 0
+        .Tue => 1
+        .Wed => 2
+        .Thu => 3
+        .Fri => 4
+        .Sat => 5
+        .Sun => 6
+    }
+}
+
+fn cal_shift_month(y: i32, m: i32, delta: i32) -> (i32, i32) {
+    let ny = y
+    let nm = m + delta
+    while nm < 1 { nm += 12; ny -= 1 }
+    while nm > 12 { nm -= 12; ny += 1 }
+    (ny, nm)
+}
+
+fn draw_popup_calendar(app: App, pw: i32, ph: i32) needs { Wayland } {
+    let cfg = app.cfg
+    let _ = ph
+    let month = std.time.month_long(std.time.Month(app.cal_m.to_u8()))
+    let title = "${month} ${app.cal_y}"
+    draw_text(16, 10, pw - 92, 26, title, 16, popup_fg_of(app), 0, true)
+    hover_bg(app, 601, pw - 68, 8, 28, 28)
+    hover_bg(app, 602, pw - 36, 8, 28, 28)
+    let pcol = if app.popup_hover_id == 601 { popup_fg_of(app) } else { cfg.muted }
+    let ncol = if app.popup_hover_id == 602 { popup_fg_of(app) } else { cfg.muted }
+    draw_text(pw - 68, 8, 28, 28, "‹", 18, pcol, 1, false)
+    draw_text(pw - 36, 8, 28, 28, "›", 18, ncol, 1, false)
+    hit(pw - 68, 8, 28, 28, 601)
+    hit(pw - 36, 8, 28, 28, 602)
+    draw_rect(0, 44, pw, 1, hairline(cfg))
+
+    let labels: [str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+    let margin: i32 = 12
+    let grid_w = pw - margin * 2
+    let col_w = grid_w / 7
+    let gx = margin + (grid_w - col_w * 7) / 2
+    for c in 0..7u64 {
+        draw_text(gx + c.to_i32() * col_w, 50, col_w, 20, labels[c], 11, cfg.muted, 1, false)
+    }
+
+    let days = cal_days_in_month(app.cal_y, app.cal_m)
+    let offset = cal_first_weekday(app.cal_y, app.cal_m)
+    let today = app.cal_y == app.clock_yi && app.cal_m == app.clock_moi
+    let row_h: i32 = 34
+    let gy: i32 = 74
+    for r in 0..6u64 {
+        for c in 0..7u64 {
+            let num = (r * 7u64 + c).to_i32() - offset + 1
+            if num >= 1 && num <= days {
+                let cx = gx + c.to_i32() * col_w
+                let cy = gy + r.to_i32() * row_h
+                if today && num == app.clock_di {
+                    let box: i32 = 28
+                    draw_rect(cx + (col_w - box) / 2, cy + (row_h - box) / 2, box, box, cfg.accent)
+                    draw_text(cx, cy, col_w, row_h, "${num}", 13, popup_bg_of(app) | 0xff000000u32, 1, true)
+                } else {
+                    let col = if c >= 5 { cfg.muted } else { popup_fg_of(app) }
+                    draw_text(cx, cy, col_w, row_h, "${num}", 13, col, 1, false)
+                }
+            }
+        }
+    }
+}
+
 fn draw_popup_menu(app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_popup_header(app, "Menu", pw)
@@ -962,6 +1045,8 @@ pub fn draw_popup(mut app: App) needs { Wayland } {
         draw_popup_menu(app, pw, ph)
     } else if app.popup == 5 {
         draw_popup_brightness(app, pw, ph)
+    } else if app.popup == 6 {
+        draw_popup_calendar(app, pw, ph)
     }
     Wayland.bb_end()
 }
@@ -1029,6 +1114,9 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
     } else if kind == 3 {
         refresh_notifs(mut app)
         app.notif_scroll = 0
+    } else if kind == 6 {
+        app.cal_y = app.clock_yi
+        app.cal_m = app.clock_moi
     }
     let ph = popup_height(app, kind)
     let pw = popup_width_for(app)
@@ -1155,7 +1243,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             } else {
                 app.drawer_target = 0
             }
-            let kp: i32 = if id == 11 { 2 } else if id == 17 || id == 18 { 1 } else if id == 21 { 3 } else if id == 16 { 5 } else { 0 }
+            let kp: i32 = if id == 11 { 2 } else if id == 17 || id == 18 { 1 } else if id == 21 { 3 } else if id == 16 { 5 } else if id == 22 { 6 } else { 0 }
             let pname = popup_module(id)
             if kp != 0 && popup_enabled(app.cfg, pname) {
                 if app.popup == kp {
@@ -1270,6 +1358,12 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
         if id == 16 {
             if popup_enabled(app.cfg, "backlight") {
                 open_popup(mut app, 5, e.x, e.y, false, "backlight")
+            }
+            return
+        }
+        if id == 22 {
+            if popup_enabled(app.cfg, "date") {
+                open_popup(mut app, 6, e.x, e.y, false, "date")
             }
             return
         }
@@ -1416,6 +1510,15 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             } else if kind == 3 {
                 let p = slider_pct(app, cx, 16, app.popup_w - 32)
                 set_backlight(mut app, p)
+            }
+        } else if app.popup == 6 {
+            if kind != 1 { return }
+            if id == 601 || id == 602 {
+                let delta: i32 = if id == 601 { -1 } else { 1 }
+                let (ny, nm) = cal_shift_month(app.cal_y, app.cal_m, delta)
+                app.cal_y = ny
+                app.cal_m = nm
+                app.popup_hover_id = 0
             }
         }
     }

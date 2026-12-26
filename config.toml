@@ -105,7 +105,7 @@ padding = 6
 padding = 6
 
 # Per-popup overrides: [notifications.popup], [network.popup], [volume.sink.popup],
-# [volume.source.popup], [backlight.popup], [tray-expander.popup].
+# [volume.source.popup], [backlight.popup], [date.popup], [tray-expander.popup].
 # Fields: width (px; default style.popup_width), height (0 = auto), rows (visible list rows),
 # background, foreground, border (#RRGGBB/#RRGGBBAA).
 # [notifications.popup]

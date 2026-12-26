@@ -49,6 +49,11 @@ pub struct App {
     pub clock_d: str
     pub clock_mo: str
     pub clock_line: str
+    pub clock_yi: i32
+    pub clock_moi: i32
+    pub clock_di: i32
+    pub cal_y: i32
+    pub cal_m: i32
 
     pub ws: Vec<WsInfo>
     pub lang: str
@@ -119,6 +124,11 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         clock_d: "--"
         clock_mo: "--"
         clock_line: "--:--"
+        clock_yi: 1970
+        clock_moi: 1
+        clock_di: 1
+        cal_y: 1970
+        cal_m: 1
         ws: Vec.new()
         lang: "--"
         lang_count: 0
@@ -300,15 +310,22 @@ pub fn refresh_clock(mut app: App) -> bool needs { std.sys.Clock } {
     let nm = std.time.format_civil(dt, "%M")
     let nd = std.time.format_civil(dt, "%d")
     let nmo = std.time.format_civil(dt, "%m")
+    let ny = std.time.format_civil(dt, "%Y")
     let nl = std.time.format_civil(dt, "%H:%M")
     if nh == app.clock_h && nm == app.clock_m && nd == app.clock_d && nmo == app.clock_mo && nl == app.clock_line {
         return false
     }
+    let nyi = (std.num.parse_i64(ny) ?? 1970).to_i32()
+    let nmoi = (std.num.parse_i64(nmo) ?? 1).to_i32()
+    let ndi = (std.num.parse_i64(nd) ?? 1).to_i32()
     app.clock_h = nh
     app.clock_m = nm
     app.clock_d = nd
     app.clock_mo = nmo
     app.clock_line = nl
+    app.clock_yi = nyi
+    app.clock_moi = nmoi
+    app.clock_di = ndi
     true
 }
 

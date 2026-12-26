@@ -37,3 +37,19 @@ test "parse_layouts picks the active layout name" {
     assert app.lang == "US"
 }
 
+test "calendar helpers compute month length, first weekday and month shift" {
+    assert cal_days_in_month(2024, 2) == 29
+    assert cal_days_in_month(2023, 2) == 28
+    assert cal_days_in_month(2026, 12) == 31
+    assert cal_days_in_month(2026, 4) == 30
+    assert cal_first_weekday(2026, 12) == 1
+    assert cal_first_weekday(2024, 2) == 3
+    assert cal_first_weekday(2023, 1) == 6
+    let (y1, m1) = cal_shift_month(2026, 1, -1)
+    assert y1 == 2025 && m1 == 12
+    let (y2, m2) = cal_shift_month(2026, 12, 1)
+    assert y2 == 2027 && m2 == 1
+    let (y3, m3) = cal_shift_month(2026, 6, -1)
+    assert y3 == 2026 && m3 == 5
+}
+
