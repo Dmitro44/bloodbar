@@ -941,14 +941,14 @@ static uint64_t meas_hash(const char *text, size_t len, int size, int bold) {
     return h ? h : 1;
 }
 
-static void measure_compute(int size, int bold, const char *text, size_t len, int *w, int *h) {
+static void measure_compute_font(const char *font, int size, int bold, const char *text, size_t len, int *w, int *h) {
     if (!M_cr) {
         M_surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
         M_cr = cairo_create(M_surf);
         M_layout = pango_cairo_create_layout(M_cr);
         M_fd = pango_font_description_new();
     }
-    pango_font_description_set_family(M_fd, S.font);
+    pango_font_description_set_family(M_fd, font);
     pango_font_description_set_absolute_size(M_fd, (double)size * PANGO_SCALE);
     pango_font_description_set_weight(M_fd, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
     pango_layout_set_font_description(M_layout, M_fd);
@@ -956,6 +956,16 @@ static void measure_compute(int size, int bold, const char *text, size_t len, in
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(M_layout, &tw, &th);
     *w = tw; *h = th;
+}
+
+static void measure_compute(int size, int bold, const char *text, size_t len, int *w, int *h) {
+    measure_compute_font(S.font, size, bold, text, len, w, h);
+}
+
+void bb_measure_popup(int size, int bold, const char *text, size_t len, struct bb_dims *out) {
+    out->w = 0; out->h = 0;
+    if (!text || len == 0) return;
+    measure_compute_font(S.popup_font, size, bold, text, len, &out->w, &out->h);
 }
 
 void bb_measure(int size, int bold, const char *text, size_t len, struct bb_dims *out) {

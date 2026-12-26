@@ -661,13 +661,13 @@ fn draw_toggle(app: App, pw: i32, row_y: i32, muted: bool, id: i32) needs { Wayl
 
 fn draw_slider_line(app: App, level: i32, x: i32, y: i32, w: i32, id: i32) needs { Wayland } {
     let cfg = app.cfg
-    hover_bg(app, id, x - 8, y - 18, w + 16, 40)
     draw_rect(x, y, w, 2, 0xff3a3a3a)
     let fw = (w * level) / 100
     draw_rect(x, y, fw, 2, cfg.accent)
     let raw_kx = x + fw - 1
     let kx = if raw_kx < x { x } else if raw_kx > x + w - 2 { x + w - 2 } else { raw_kx }
-    draw_rect(kx, y - 5, 2, 12, cfg.fg)
+    let kcol = if app.popup_hover_id == id { cfg.accent } else { cfg.fg }
+    draw_rect(kx, y - 5, 2, 12, kcol)
     hit(x - 8, y - 18, w + 16, 40, id)
 }
 
@@ -685,9 +685,12 @@ fn draw_popup_audio(mut app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_popup_header(app, "Audio", pw)
     if !cfg.volume_click.is_empty() {
-        hover_bg(app, 205, pw - 126, 8, 90, 28)
+        let (tw, th) = measure_popup(12, false, "Mixer")
+        let mx = pw - 42 - tw
+        let my = 22 - th / 2
+        hover_bg(app, 205, mx - 6, my - 4, tw + 12, th + 8)
         draw_text(pw - 118, 8, 76, 28, "Mixer", 12, cfg.accent, 2, false)
-        hit(pw - 126, 8, 90, 28, 205)
+        hit(mx - 6, my - 4, tw + 12, th + 8, 205)
     }
     // Output (sink)
     draw_text(16, 50, 160, 22, "OUTPUT", 12, cfg.muted, 0, false)

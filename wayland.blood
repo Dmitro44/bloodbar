@@ -36,6 +36,7 @@ pub extern service Wayland {
     fn bb_unclip() = "bb_unclip";
     fn bb_end() = "bb_end";
     fn bb_measure(size: i32, bold: i32, text: [u8], mut out: Dims) = "bb_measure";
+    fn bb_measure_popup(size: i32, bold: i32, text: [u8], mut out: Dims) = "bb_measure_popup";
     fn bb_popup_show(pw: i32, ph: i32, gap: i32, click_x: i32, click_y: i32) -> i32 = "bb_popup_show";
     fn bb_popup_hide() = "bb_popup_hide";
     fn bb_popup_progress(progress: i32) = "bb_popup_progress";
@@ -70,6 +71,13 @@ pub fn measure(size: i32, bold: bool, text: str) -> (i32, i32) needs { Wayland }
     let d = Dims { w: 0, h: 0 }
     let b: i32 = if bold { 1 } else { 0 }
     Wayland.bb_measure(size, b, text, mut d)
+    (d.w, d.h)
+}
+
+pub fn measure_popup(size: i32, bold: bool, text: str) -> (i32, i32) needs { Wayland } {
+    let d = Dims { w: 0, h: 0 }
+    let b: i32 = if bold { 1 } else { 0 }
+    Wayland.bb_measure_popup(size, b, text, mut d)
     (d.w, d.h)
 }
 
