@@ -847,15 +847,15 @@ void bb_unclip(void) {
     cairo_restore(S.cr);
 }
 
-void bb_text(int x, int y, int w, int h, const char *text, size_t len,
-                    int size, uint32_t color, int align, int bold) {
+static void bb_text_font(const char *font, int x, int y, int w, int h, const char *text, size_t len,
+                         int size, uint32_t color, int align, int bold) {
     if (!S.cr || !text || len == 0) return;
     if (len == 1 && text[0] == ' ') return;
     cairo_set_source_rgba(S.cr, ((color >> 16) & 0xff) / 255.0, ((color >> 8) & 0xff) / 255.0,
                           (color & 0xff) / 255.0, ((color >> 24) & 0xff) / 255.0);
     PangoLayout *layout = S.playout;
     PangoFontDescription *fd = S.pfd;
-    pango_font_description_set_family(fd, S.drawing == 1 ? S.popup_font : S.font);
+    pango_font_description_set_family(fd, font);
     pango_font_description_set_absolute_size(fd, (double)size * PANGO_SCALE);
     pango_font_description_set_weight(fd, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
     pango_layout_set_font_description(layout, fd);
@@ -872,6 +872,16 @@ void bb_text(int x, int y, int w, int h, const char *text, size_t len,
     if (ty < y) ty = y;
     cairo_move_to(S.cr, x, ty);
     pango_cairo_show_layout(S.cr, layout);
+}
+
+void bb_text(int x, int y, int w, int h, const char *text, size_t len,
+             int size, uint32_t color, int align, int bold) {
+    bb_text_font(S.drawing == 1 ? S.popup_font : S.font, x, y, w, h, text, len, size, color, align, bold);
+}
+
+void bb_text_icon(int x, int y, int w, int h, const char *text, size_t len,
+                  int size, uint32_t color, int align) {
+    bb_text_font(S.font, x, y, w, h, text, len, size, color, align, 0);
 }
 
 void bb_hit(int x, int y, int w, int h, int id) {

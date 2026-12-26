@@ -31,6 +31,7 @@ pub extern service Wayland {
     fn bb_begin_popup(bg: u32) = "bb_begin_popup";
     fn bb_rect(x: i32, y: i32, w: i32, h: i32, color: u32) = "bb_rect";
     fn bb_text(x: i32, y: i32, w: i32, h: i32, text: [u8], size: i32, color: u32, align: i32, bold: i32) = "bb_text";
+    fn bb_text_icon(x: i32, y: i32, w: i32, h: i32, text: [u8], size: i32, color: u32, align: i32) = "bb_text_icon";
     fn bb_hit(x: i32, y: i32, w: i32, h: i32, id: i32) = "bb_hit";
     fn bb_clip(x: i32, y: i32, w: i32, h: i32) = "bb_clip";
     fn bb_unclip() = "bb_unclip";
@@ -84,6 +85,10 @@ pub fn measure_popup(size: i32, bold: bool, text: str) -> (i32, i32) needs { Way
 pub fn draw_text(x: i32, y: i32, w: i32, h: i32, text: str, size: i32, color: u32, align: i32, bold: bool) needs { Wayland } {
     let b: i32 = if bold { 1 } else { 0 }
     Wayland.bb_text(x, y, w, h, text, size, color, align, b)
+}
+
+pub fn draw_icon(x: i32, y: i32, w: i32, h: i32, text: str, size: i32, color: u32, align: i32) needs { Wayland } {
+    Wayland.bb_text_icon(x, y, w, h, text, size, color, align)
 }
 
 pub fn draw_rect(x: i32, y: i32, w: i32, h: i32, color: u32) needs { Wayland } {
