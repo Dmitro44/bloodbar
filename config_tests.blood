@@ -62,6 +62,12 @@ size = 20
 gap = 7
 line_gap = -2
 
+[date]
+size = 14
+line_gap = 1
+padding = 2
+color = "#a6e3a1"
+
 [cpu]
 gap = 4
 padding = 3
@@ -75,6 +81,11 @@ size = 15
     assert clk.size == 20
     assert clk.gap == 7
     assert clk.line_gap == -2
+    let dt = cfg.mod_styles.lookup_str("date") ?? ModuleStyle.default()
+    assert dt.size == 14
+    assert dt.line_gap == 1
+    assert dt.padding == 2
+    assert dt.color == 0xffa6e3a1
     let cpu = cfg.mod_styles.lookup_str("cpu") ?? ModuleStyle.default()
     assert cpu.gap == 4
     assert cpu.padding == 3

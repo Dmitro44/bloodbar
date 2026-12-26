@@ -32,9 +32,13 @@ popup_duration_ms = 220    # popup slide-out / slide-back duration
 # padding (cell padding override), color (#RRGGBB / #RRGGBBAA).
 [clock]
 size = 18
-gap = 12
 line_gap = 0
 padding = 6
+
+[date]
+size = 18
+line_gap = 0
+padding = 0
 
 # Examples:
 # [cpu]
@@ -107,12 +111,12 @@ padding = 6
 [modules]
 # For vertical bars (left/right): left = top group, center = middle, right = bottom group.
 # For horizontal bars (top/bottom): left = left group, center = middle, right = right group.
-# Supported: workspaces, clock, tray-expander (hover drawer with StatusNotifierItem tray icons),
+# Supported: workspaces, clock, date, tray-expander (hover drawer with StatusNotifierItem tray icons),
 # network, system-expander (hover drawer with cpu/memory/temperature),
 # system, cpu, memory, temperature, system-icon, backlight, volume.sink, volume.source,
 # battery, language, notifications.
 left = ["workspaces"]
-center = ["clock"]
+center = ["clock", "date"]
 right = [
   "tray-expander",
   "network",

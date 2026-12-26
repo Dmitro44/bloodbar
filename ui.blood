@@ -112,14 +112,18 @@ fn clock_size(app: App) -> i32 {
     mod_size(app.cfg, "clock", app.cfg.clock_size)
 }
 
+fn date_size(app: App) -> i32 {
+    mod_size(app.cfg, "date", app.cfg.clock_size)
+}
+
 fn clock_line_h(app: App) -> i32 needs { Wayland } {
     let (_, th) = measure(clock_size(app), false, "00")
     th
 }
 
-fn clock_gap(app: App) -> i32 {
-    let g = mod_gap(app.cfg, "clock", app.cfg.clock_gap)
-    if g < 0 { 0 } else if g > 200 { 200 } else { g }
+fn date_line_h(app: App) -> i32 needs { Wayland } {
+    let (_, th) = measure(date_size(app), false, "00")
+    th
 }
 
 fn clock_line_gap(app: App) -> i32 {
@@ -128,9 +132,19 @@ fn clock_line_gap(app: App) -> i32 {
     if v < -15 { -15 } else if v > 95 { 95 } else { v }
 }
 
+fn date_line_gap(app: App) -> i32 {
+    let v = mod_line_gap(app.cfg, "date", app.cfg.clock_line_gap) - 5
+    if v < -15 { -15 } else if v > 95 { 95 } else { v }
+}
+
 fn clock_v_height(app: App) -> i32 needs { Wayland } {
     let pad = mod_pad(app.cfg, "clock")
-    clock_line_h(app) * 4 + clock_line_gap(app) * 3 + clock_gap(app) + pad * 2 + 2
+    clock_line_h(app) * 2 + clock_line_gap(app) + pad * 2 + 2
+}
+
+fn date_v_height(app: App) -> i32 needs { Wayland } {
+    let pad = mod_pad(app.cfg, "date")
+    date_line_h(app) * 2 + date_line_gap(app) + pad * 2 + 2
 }
 
 fn ease_u64(p: u64) -> u64 {
@@ -174,6 +188,7 @@ fn source_icon(app: App) -> str {
 
 fn module_text_h(app: App, name: str) -> str needs { Wayland } {
     if name == "clock" { return app.clock_line.clone() }
+    if name == "date" { return "${app.clock_d}.${app.clock_mo}" }
     if name == "network" { return net_icon(app).clone() }
     if name == "language" { return app.lang.clone() }
     if name == "notifications" { return "󰂚" }
@@ -199,6 +214,7 @@ fn module_v_height(app: App, name: str) -> i32 needs { Wayland } {
     let cfg = app.cfg
     if name == "workspaces" { return ws_cell_h(app) }
     if name == "clock" { return clock_v_height(app) }
+    if name == "date" { return date_v_height(app) }
     if name == "system-expander" {
         let lh = mod_line_h(app, "system-expander")
         let pad = mod_pad(cfg, "system-expander")
@@ -247,7 +263,7 @@ fn module_h_width(app: App, name: str) -> i32 needs { Wayland } {
     }
     let text = module_text_h(app, name)
     if text.is_empty() { return 0 }
-    let size = if name == "clock" { clock_size(app) } else { mod_size(cfg, name, cfg.font_size) }
+    let size = if name == "clock" { clock_size(app) } else if name == "date" { date_size(app) } else { mod_size(cfg, name, cfg.font_size) }
     let (tw, _) = measure(size, false, text)
     tw + pad * 2
 }
@@ -280,6 +296,8 @@ fn module_color(app: App, name: str) -> u32 {
     let cfg = app.cfg
     let s = style_of(cfg, name)
     if s.color != 0 { return s.color }
+    if name == "clock" { return cfg.fg }
+    if name == "date" { return cfg.accent }
     if name == "network" && app.net_kind == 0 { return cfg.error }
     if name == "volume.sink" && app.sink_muted { return cfg.muted }
     if name == "volume.source" && app.src_muted { return cfg.muted }
@@ -322,23 +340,19 @@ fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
     if id != 0 {
         hit(x, y, w, h, id)
     }
-    if name == "clock" {
-        let lh = clock_line_h(app)
-        let gap = clock_gap(app)
-        let lgap = clock_line_gap(app)
-        let pad = mod_pad(cfg, "clock")
-        let size = clock_size(app)
-        let st = style_of(cfg, "clock")
-        let ctime = if st.color != 0 { st.color } else { cfg.fg }
-        let cdate = if st.color != 0 { st.color } else { cfg.accent }
+    if name == "clock" || name == "date" {
+        let is_clock = name == "clock"
+        let lh = if is_clock { clock_line_h(app) } else { date_line_h(app) }
+        let lgap = if is_clock { clock_line_gap(app) } else { date_line_gap(app) }
+        let pad = mod_pad(cfg, name)
+        let size = if is_clock { clock_size(app) } else { date_size(app) }
+        let col = module_color(app, name)
+        let line1 = if is_clock { app.clock_h.clone() } else { app.clock_d.clone() }
+        let line2 = if is_clock { app.clock_m.clone() } else { app.clock_mo.clone() }
         let mut_y = y + pad + 1
-        draw_text(x, mut_y, w, lh, app.clock_h, size, ctime, 1, false)
+        draw_text(x, mut_y, w, lh, line1, size, col, 1, false)
         mut_y += lh + lgap
-        draw_text(x, mut_y, w, lh, app.clock_m, size, ctime, 1, false)
-        mut_y += lh + lgap + gap
-        draw_text(x, mut_y, w, lh, app.clock_d, size, cdate, 1, false)
-        mut_y += lh + lgap
-        draw_text(x, mut_y, w, lh, app.clock_mo, size, cdate, 1, false)
+        draw_text(x, mut_y, w, lh, line2, size, col, 1, false)
         return
     }
     if name == "workspaces" { return }
@@ -514,7 +528,7 @@ fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wa
         }
         return
     }
-    let size = if name == "clock" { clock_size(app) } else { mod_size(cfg, name, cfg.font_size) }
+    let size = if name == "clock" { clock_size(app) } else if name == "date" { date_size(app) } else { mod_size(cfg, name, cfg.font_size) }
     let col = module_color(app, name)
     draw_text(x, y, w, h, module_text_h(app, name), size, col, 1, false)
 }

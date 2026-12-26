@@ -298,7 +298,7 @@ pub fn refresh_clock(mut app: App) -> bool needs { std.sys.Clock } {
     let nm = std.time.format_civil(dt, "%M")
     let nd = std.time.format_civil(dt, "%d")
     let nmo = std.time.format_civil(dt, "%m")
-    let nl = std.time.format_civil(dt, "%H:%M %d.%m")
+    let nl = std.time.format_civil(dt, "%H:%M")
     if nh == app.clock_h && nm == app.clock_m && nd == app.clock_d && nmo == app.clock_mo && nl == app.clock_line {
         return false
     }

@@ -58,7 +58,7 @@ pub struct Config {
 
 pub fn Config.default() -> Config {
     let left: Vec<str> = ["workspaces"]
-    let center: Vec<str> = ["clock"]
+    let center: Vec<str> = ["clock", "date"]
     let right: Vec<str> = ["network", "system", "backlight", "volume.sink", "volume.source", "battery", "language", "notifications"]
     Config {
         pos: 0
@@ -226,7 +226,7 @@ pub fn parse_config(text: str) -> Option<Config> {
     let scroll_steps: Map<str, i32> = Map.new()
     let popups: Map<str, bool> = Map.new()
     let known: Vec<str> = [
-        "workspaces", "clock", "network", "system-expander", "tray-expander",
+        "workspaces", "clock", "date", "network", "system-expander", "tray-expander",
         "system", "cpu", "memory", "temperature", "system-icon", "backlight",
         "volume.sink", "volume.source", "battery", "language", "notifications"
     ]
