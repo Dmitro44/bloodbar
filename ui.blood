@@ -1,0 +1,733 @@
+namespace bloodbar
+
+pub fn is_vertical(cfg: Config) -> bool {
+    cfg.pos == 0 || cfg.pos == 1
+}
+
+fn trunc(s: str, max_bytes: u64) -> str {
+    if s.len <= max_bytes { return s.clone() }
+    let end = s.floor_char_boundary(max_bytes)
+    s[0..end].clone()
+}
+
+fn sh_quote(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('\'')
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '\'' {
+            out.push_str("'\\''")
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    out.push_byte('\'')
+    out.into_str_lossy()
+}
+
+fn ws_cell_w(app: App) -> i32 needs { Wayland } {
+    let (tw, _) = measure(app.cfg.font_size, false, "8")
+    if tw + 16 < 26 { 26 } else { tw + 16 }
+}
+
+fn ws_cell_h(app: App) -> i32 needs { Wayland } {
+    let (_, th) = measure(app.cfg.font_size, false, "8")
+    th + 8
+}
+
+fn line_h(app: App) -> i32 needs { Wayland } {
+    let (_, th) = measure(app.cfg.font_size, false, "0")
+    th
+}
+
+fn clock_line_h(app: App) -> i32 needs { Wayland } {
+    let (_, th) = measure(app.cfg.clock_size, false, "00")
+    th
+}
+
+fn clock_v_height(app: App) -> i32 needs { Wayland } {
+    clock_line_h(app) * 4 + 14
+}
+
+fn ease_u64(p: u64) -> u64 {
+    (p * p * (3000u64 - 2u64 * p)) / 1_000_000u64
+}
+
+fn drawer_eased(app: App) -> u64 {
+    ease_u64(app.drawer_p)
+}
+
+fn headless_children() -> Vec<str> {
+    let v: Vec<str> = ["cpu", "memory", "temperature"]
+    v
+}
+
+fn net_icon(app: App) -> str {
+    if app.net_kind == 1 { "󰤨" } else if app.net_kind == 2 { "󰀂" } else { "󰤮" }
+}
+
+fn battery_icon(app: App) -> str {
+    if app.battery_status == "Charging" || app.battery_status == "Full" { return "󰂄" }
+    if app.battery >= 90 { "󰁹" } else if app.battery >= 80 { "󰂂" } else if app.battery >= 70 { "󰂁" } else if app.battery >= 60 { "󰂀" } else if app.battery >= 50 { "󰁿" } else if app.battery >= 40 { "󰁾" } else if app.battery >= 30 { "󰁽" } else if app.battery >= 20 { "󰁼" } else if app.battery >= 10 { "󰁻" } else { "󰁺" }
+}
+
+fn sink_icon(app: App) -> str {
+    if app.sink_muted { "󰝟" } else if app.sink_vol == 0 { "󰕿" } else if app.sink_vol < 50 { "󰖀" } else { "󰕾" }
+}
+
+fn source_icon(app: App) -> str {
+    if app.src_muted { "󰍭" } else { "󰍬" }
+}
+
+fn module_text_h(app: App, name: str) -> str needs { Wayland } {
+    if name == "clock" { return app.clock_line.clone() }
+    if name == "network" { return net_icon(app).clone() }
+    if name == "language" { return app.lang.clone() }
+    if name == "notifications" { return "󰂚" }
+    if name == "backlight" { return "󱩎 ${app.backlight}%" }
+    if name == "volume.sink" {
+        if app.sink_muted { return "M ${sink_icon(app)}" }
+        return "${app.sink_vol}% ${sink_icon(app)}"
+    }
+    if name == "volume.source" {
+        if app.src_muted { return "M ${source_icon(app)}" }
+        return "${app.src_vol}% ${source_icon(app)}"
+    }
+    if name == "battery" { return "${app.battery}% ${battery_icon(app)}" }
+    if name == "cpu" { return "󰍛 ${app.cpu}%" }
+    if name == "memory" { return "󰾆 ${app.mem}%" }
+    if name == "temperature" { return "${app.temp}℃" }
+    if name == "system" { return "󰍛 ${app.cpu}% 󰾆 ${app.mem}% ${app.temp}℃" }
+    if name == "system-icon" { return "󰍹" }
+    ""
+}
+
+fn module_v_height(app: App, name: str) -> i32 needs { Wayland } {
+    let lh = line_h(app)
+    let pad = app.cfg.padding
+    if name == "workspaces" { return ws_cell_h(app) }
+    if name == "clock" { return clock_v_height(app) }
+    if name == "system-expander" {
+        let header_h = lh + pad * 2
+        let child_h = lh * 2 + pad * 2
+        let total = child_h * 3
+        return header_h + ((total * drawer_eased(app).to_i32()) / 1000)
+    }
+    if name == "network" || name == "language" || name == "notifications" || name == "system-icon" {
+        return lh + pad * 2
+    }
+    if name == "system" { return lh * 6 + pad * 2 }
+    if name == "backlight" || name == "volume.sink" || name == "volume.source" || name == "battery" || name == "cpu" || name == "memory" || name == "temperature" {
+        return lh * 2 + pad * 2
+    }
+    0
+}
+
+fn module_h_width(app: App, name: str) -> i32 needs { Wayland } {
+    let pad = app.cfg.padding
+    if name == "workspaces" { return ws_cell_w(app) }
+    if name == "system-expander" {
+        let (tw, _) = measure(app.cfg.font_size, false, "󰍹")
+        let header_w = tw + pad * 2
+        let child_w = module_h_width(app, "cpu") + module_h_width(app, "memory") + module_h_width(app, "temperature")
+        return header_w + ((child_w * drawer_eased(app).to_i32()) / 1000)
+    }
+    let text = module_text_h(app, name)
+    if text.is_empty() { return 0 }
+    let size = if name == "clock" { app.cfg.clock_size } else { app.cfg.font_size }
+    let (tw, _) = measure(size, false, text)
+    tw + pad * 2
+}
+
+fn group_v_height(app: App, names: Vec<str>) -> i32 needs { Wayland } {
+    let total: i32 = 0
+    for name in names {
+        if name == "workspaces" {
+            total += ws_cell_h(app) * app.ws.len().to_i32()
+        } else {
+            total += module_v_height(app, name)
+        }
+    }
+    total
+}
+
+fn group_h_width(app: App, names: Vec<str>) -> i32 needs { Wayland } {
+    let total: i32 = 0
+    for name in names {
+        if name == "workspaces" {
+            total += ws_cell_w(app) * app.ws.len().to_i32()
+        } else {
+            total += module_h_width(app, name)
+        }
+    }
+    total
+}
+
+fn module_color(app: App, name: str) -> u32 {
+    let cfg = app.cfg
+    if name == "network" && app.net_kind == 0 { return cfg.error }
+    if name == "volume.sink" && app.sink_muted { return cfg.muted }
+    if name == "volume.source" && app.src_muted { return cfg.muted }
+    if name == "temperature" && app.temp >= 80 { return cfg.error }
+    if name == "battery" && app.battery <= 15 && app.battery_status != "Charging" { return cfg.error }
+    if name == "battery" && (app.battery_status == "Charging" || app.battery_status == "Full") { return cfg.accent }
+    if name == "system-expander" { return cfg.fg }
+    cfg.fg
+}
+
+fn module_hit_id(name: str) -> i32 {
+    if name == "language" { return 20 }
+    if name == "network" { return 11 }
+    if name == "notifications" { return 21 }
+    if name == "backlight" { return 16 }
+    if name == "volume.sink" { return 17 }
+    if name == "volume.source" { return 18 }
+    if name == "battery" { return 19 }
+    if name == "system-icon" { return 12 }
+    if name == "system-expander" { return 30 }
+    0
+}
+
+fn draw_ws_cell(app: App, ws_idx: u64, x: i32, y: i32, w: i32, h: i32) needs { Wayland } {
+    let ws = app.ws[ws_idx]
+    let color = if ws.urgent { app.cfg.error } else if ws.focused { app.cfg.accent } else { app.cfg.fg }
+    let label = "${ws.idx}"
+    draw_text(x, y, w, h, label, app.cfg.font_size, color, 1, ws.focused)
+    hit(x, y, w, h, 100 + ws.idx)
+}
+
+fn draw_module_v(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wayland } {
+    let cfg = app.cfg
+    let id = module_hit_id(name)
+    if id != 0 {
+        hit(x, y, w, h, id)
+    }
+    if name == "clock" {
+        let lh = clock_line_h(app)
+        let mut_y = y + 7
+        draw_text(x, mut_y, w, lh, app.clock_h, cfg.clock_size, cfg.fg, 1, false)
+        mut_y += lh
+        draw_text(x, mut_y, w, lh, app.clock_m, cfg.clock_size, cfg.fg, 1, false)
+        mut_y += lh
+        draw_text(x, mut_y, w, lh, app.clock_d, cfg.clock_size, cfg.accent, 1, false)
+        mut_y += lh
+        draw_text(x, mut_y, w, lh, app.clock_mo, cfg.clock_size, cfg.accent, 1, false)
+        return
+    }
+    if name == "workspaces" { return }
+    if name == "system-expander" {
+        let lh = line_h(app)
+        let pad = cfg.padding
+        let header_h = lh + pad * 2
+        let child_h = lh * 2 + pad * 2
+        draw_text(x, y, w, header_h, "󰍹", cfg.font_size, cfg.fg, 1, false)
+        let eased = drawer_eased(app)
+        if eased > 0 {
+            let total = child_h * 3
+            let cur_h = (total * eased.to_i32()) / 1000
+            let offset = -((total * (1000 - eased.to_i32())) / 1000)
+            clip_begin(x, y + header_h, w, cur_h)
+            draw_module_v(app, "cpu", x, y + header_h + offset, w, child_h)
+            draw_module_v(app, "memory", x, y + header_h + offset + child_h, w, child_h)
+            draw_module_v(app, "temperature", x, y + header_h + offset + child_h * 2, w, child_h)
+            clip_end()
+        }
+        return
+    }
+    if name == "network" || name == "language" || name == "notifications" || name == "system-icon" {
+        draw_text(x, y, w, h, module_text_h(app, name), cfg.font_size, module_color(app, name), 1, false)
+        return
+    }
+    let lh = line_h(app)
+    let pad = cfg.padding
+    if name == "system" {
+        let mut_y = y + pad
+        draw_text(x, mut_y, w, lh, "${app.cpu}%", cfg.font_size, cfg.fg, 1, false)
+        mut_y += lh
+        draw_text(x, mut_y, w, lh, "󰍛", cfg.font_size, cfg.fg, 1, false)
+        mut_y += lh
+        draw_text(x, mut_y, w, lh, "${app.mem}%", cfg.font_size, cfg.fg, 1, false)
+        mut_y += lh
+        draw_text(x, mut_y, w, lh, "󰾆", cfg.font_size, cfg.fg, 1, false)
+        mut_y += lh
+        draw_text(x, mut_y, w, lh, "${app.temp}", cfg.font_size, if app.temp >= 80 { cfg.error } else { cfg.fg }, 1, false)
+        mut_y += lh
+        draw_text(x, mut_y, w, lh, "℃", cfg.font_size, if app.temp >= 80 { cfg.error } else { cfg.fg }, 1, false)
+        return
+    }
+    // Two-line metric cell: value on top, icon below.
+    let top = y + pad
+    let bot = y + pad + lh
+    let col = module_color(app, name)
+    if name == "backlight" {
+        draw_text(x, top, w, lh, "${app.backlight}%", cfg.font_size, col, 1, false)
+        draw_text(x, bot, w, lh, "󱩎", cfg.font_size, col, 1, false)
+    } else if name == "volume.sink" {
+        let vtxt = if app.sink_muted { "M" } else { "${app.sink_vol}%" }
+        draw_text(x, top, w, lh, vtxt, cfg.font_size, col, 1, false)
+        draw_text(x, bot, w, lh, sink_icon(app), cfg.font_size, col, 1, false)
+    } else if name == "volume.source" {
+        let vtxt = if app.src_muted { "M" } else { "${app.src_vol}%" }
+        draw_text(x, top, w, lh, vtxt, cfg.font_size, col, 1, false)
+        draw_text(x, bot, w, lh, source_icon(app), cfg.font_size, col, 1, false)
+    } else if name == "battery" {
+        draw_text(x, top, w, lh, "${app.battery}%", cfg.font_size, col, 1, false)
+        draw_text(x, bot, w, lh, battery_icon(app), cfg.font_size, col, 1, false)
+    } else if name == "cpu" {
+        draw_text(x, top, w, lh, "${app.cpu}%", cfg.font_size, col, 1, false)
+        draw_text(x, bot, w, lh, "󰍛", cfg.font_size, col, 1, false)
+    } else if name == "memory" {
+        draw_text(x, top, w, lh, "${app.mem}%", cfg.font_size, col, 1, false)
+        draw_text(x, bot, w, lh, "󰾆", cfg.font_size, col, 1, false)
+    } else if name == "temperature" {
+        draw_text(x, top, w, lh, "${app.temp}", cfg.font_size, col, 1, false)
+        draw_text(x, bot, w, lh, "℃", cfg.font_size, col, 1, false)
+    }
+}
+
+fn draw_module_h(app: App, name: str, x: i32, y: i32, w: i32, h: i32) needs { Wayland } {
+    let cfg = app.cfg
+    let id = module_hit_id(name)
+    if id != 0 {
+        hit(x, y, w, h, id)
+    }
+    if name == "system-expander" {
+        let pad = cfg.padding
+        let (tw, _) = measure(cfg.font_size, false, "󰍹")
+        let header_w = tw + pad * 2
+        draw_text(x, y, header_w, h, "󰍹", cfg.font_size, cfg.fg, 1, false)
+        let eased = drawer_eased(app)
+        if eased > 0 {
+            let cw1 = module_h_width(app, "cpu")
+            let cw2 = module_h_width(app, "memory")
+            let cw3 = module_h_width(app, "temperature")
+            let total = cw1 + cw2 + cw3
+            let cur_w = (total * eased.to_i32()) / 1000
+            let offset = -((total * (1000 - eased.to_i32())) / 1000)
+            clip_begin(x + header_w, y, cur_w, h)
+            draw_module_h(app, "cpu", x + header_w + offset, y, cw1, h)
+            draw_module_h(app, "memory", x + header_w + offset + cw1, y, cw2, h)
+            draw_module_h(app, "temperature", x + header_w + offset + cw1 + cw2, y, cw3, h)
+            clip_end()
+        }
+        return
+    }
+    let size = if name == "clock" { cfg.clock_size } else { cfg.font_size }
+    let col = module_color(app, name)
+    draw_text(x, y, w, h, module_text_h(app, name), size, col, 1, false)
+}
+
+fn draw_group_v(app: App, names: Vec<str>, start_y: i32, w: i32) -> i32 needs { Wayland } {
+    let y = start_y
+    for name in names {
+        if name == "workspaces" {
+            for i in 0..app.ws.len() {
+                let h = ws_cell_h(app)
+                draw_ws_cell(app, i, 0, y, w, h)
+                y += h
+            }
+        } else {
+            let h = module_v_height(app, name)
+            if h > 0 {
+                draw_module_v(app, name, 0, y, w, h)
+                y += h
+            }
+        }
+    }
+    y
+}
+
+fn draw_group_h(app: App, names: Vec<str>, start_x: i32, h: i32) -> i32 needs { Wayland } {
+    let x = start_x
+    for name in names {
+        if name == "workspaces" {
+            for i in 0..app.ws.len() {
+                let w = ws_cell_w(app)
+                draw_ws_cell(app, i, x, 0, w, h)
+                x += w
+            }
+        } else {
+            let w = module_h_width(app, name)
+            if w > 0 {
+                draw_module_h(app, name, x, 0, w, h)
+                x += w
+            }
+        }
+    }
+    x
+}
+
+pub fn draw_bar(app: App) needs { Wayland } {
+    let cfg = app.cfg
+    let bw = Wayland.bb_bar_width()
+    let bh = Wayland.bb_bar_height()
+    Wayland.bb_begin_bar(cfg.bg)
+    if is_vertical(cfg) {
+        let _ = draw_group_v(app, cfg.left, 4, bw)
+        let ch = group_v_height(app, cfg.center)
+        let cy = (bh - ch) / 2
+        let _ = draw_group_v(app, cfg.center, cy, bw)
+        let rh = group_v_height(app, cfg.right)
+        let ry = bh - 4 - rh
+        let _ = draw_group_v(app, cfg.right, ry, bw)
+    } else {
+        let _ = draw_group_h(app, cfg.left, 4, bh)
+        let cw = group_h_width(app, cfg.center)
+        let cx = (bw - cw) / 2
+        let _ = draw_group_h(app, cfg.center, cx, bh)
+        let rw = group_h_width(app, cfg.right)
+        let rx = bw - 4 - rw
+        let _ = draw_group_h(app, cfg.right, rx, bh)
+    }
+    Wayland.bb_end()
+}
+
+fn popup_height(app: App, kind: i32) -> i32 {
+    if kind == 1 { return 196 }
+    if kind == 2 {
+        let n = app.wifi.len()
+        let rows: i32 = if n == 0 { 1 } else if n > 9 { 9 } else { n.to_i32() }
+        return 76 + rows * 32 + 12
+    }
+    if kind == 3 {
+        let n = app.notifs.len()
+        let rows: i32 = if n == 0 { 1 } else if n > 6 { 6 } else { n.to_i32() }
+        return 68 + rows * 48 + 52
+    }
+    200
+}
+
+fn draw_slider(app: App, level: i32, muted: bool, x: i32, y: i32, w: i32, id: i32) needs { Wayland } {
+    let cfg = app.cfg
+    let track_color = if muted { cfg.muted } else { cfg.accent }
+    draw_rect(x, y, w, 8, cfg.muted)
+    let fill_w = (w * level) / 100
+    draw_rect(x, y, fill_w, 8, track_color)
+    let knob_x = x + fill_w - 3
+    let kx = if knob_x < x { x } else if knob_x > x + w - 6 { x + w - 6 } else { knob_x }
+    draw_rect(kx, y - 6, 6, 20, cfg.fg)
+    hit(x - 8, y - 20, w + 16, 44, id)
+}
+
+fn draw_popup_header(app: App, title: str, pw: i32) needs { Wayland } {
+    let cfg = app.cfg
+    draw_text(14, 8, pw - 52, 30, title, cfg.font_size + 2, cfg.popup_fg, 0, true)
+    draw_rect(pw - 36, 8, 28, 28, cfg.muted)
+    draw_text(pw - 36, 8, 28, 28, "×", cfg.font_size, cfg.popup_fg, 1, false)
+    hit(pw - 36, 8, 28, 28, 200)
+}
+
+fn draw_popup_audio(mut app: App, pw: i32, ph: i32) needs { Wayland } {
+    let cfg = app.cfg
+    draw_popup_header(app, "Audio", pw)
+    // Output (sink)
+    draw_text(16, 44, 180, 28, "Output  ${app.sink_vol}%", cfg.font_size, cfg.popup_fg, 0, false)
+    let sb_lbl = if app.sink_muted { "Unmute" } else { "Mute" }
+    let sb_col = if app.sink_muted { cfg.error } else { cfg.muted }
+    draw_rect(pw - 92, 44, 76, 28, sb_col)
+    draw_text(pw - 92, 44, 76, 28, sb_lbl, cfg.font_size - 2, cfg.popup_fg, 1, false)
+    hit(pw - 92, 44, 76, 28, 202)
+    let tx = 16
+    let tw = pw - 32
+    let ty = 92
+    app.sink_track_x = tx
+    app.sink_track_w = tw
+    app.sink_track_y = ty
+    draw_slider(app, app.sink_vol, app.sink_muted, tx, ty, tw, 201)
+    // Microphone (source)
+    draw_text(16, 124, 180, 28, "Mic  ${app.src_vol}%", cfg.font_size, cfg.popup_fg, 0, false)
+    let sm_lbl = if app.src_muted { "Unmute" } else { "Mute" }
+    let sm_col = if app.src_muted { cfg.error } else { cfg.muted }
+    draw_rect(pw - 92, 124, 76, 28, sm_col)
+    draw_text(pw - 92, 124, 76, 28, sm_lbl, cfg.font_size - 2, cfg.popup_fg, 1, false)
+    hit(pw - 92, 124, 76, 28, 203)
+    let sy = 172
+    app.src_track_x = tx
+    app.src_track_w = tw
+    app.src_track_y = sy
+    draw_slider(app, app.src_vol, app.src_muted, tx, sy, tw, 204)
+}
+
+fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
+    let cfg = app.cfg
+    draw_popup_header(app, "Wi-Fi", pw)
+    let status = if app.net_kind == 1 { "Connected: ${app.net_ssid}" } else if app.net_kind == 2 { "Ethernet: ${app.net_ssid}" } else { "Disconnected" }
+    let scol = if app.net_kind == 0 { cfg.error } else { cfg.accent }
+    draw_text(14, 44, pw - 28, 24, status, cfg.font_size - 2, scol, 0, false)
+    let y = 72
+    if app.wifi.len() == 0 {
+        draw_text(14, y, pw - 28, 28, "No networks found", cfg.font_size, cfg.muted, 0, false)
+        return
+    }
+    let n = app.wifi.len()
+    let count: u64 = if n > 9 { 9 } else { n }
+    for i in 0..count {
+        let w = app.wifi[i]
+        let ry = y + i.to_i32() * 32
+        let col = if w.active { cfg.accent } else { cfg.popup_fg }
+        if w.active {
+            draw_rect(10, ry + 2, 3, 24, cfg.accent)
+        }
+        draw_text(20, ry, pw - 92, 28, trunc(w.ssid, 24), cfg.font_size, col, 0, w.active)
+        draw_text(pw - 70, ry, 54, 28, "${w.signal}%", cfg.font_size - 2, cfg.muted, 2, false)
+        hit(8, ry, pw - 16, 30, 210 + i.to_i32())
+        draw_rect(14, ry + 31, pw - 28, 1, cfg.muted)
+    }
+}
+
+fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
+    let cfg = app.cfg
+    draw_popup_header(app, "Notifications", pw)
+    let y = 64
+    if app.notifs.len() == 0 {
+        draw_text(14, y + 12, pw - 28, 32, "No notifications", cfg.font_size, cfg.muted, 0, false)
+    } else {
+        let n = app.notifs.len()
+        let count: u64 = if n > 6 { 6 } else { n }
+        for i in 0..count {
+            let nt = app.notifs[i]
+            let ry = y + i.to_i32() * 48
+            draw_text(14, ry, pw - 28, 22, trunc(nt.summary, 28), cfg.font_size, cfg.popup_fg, 0, true)
+            draw_text(14, ry + 21, pw - 28, 20, trunc(nt.body, 36), cfg.font_size - 3, cfg.muted, 0, false)
+            draw_rect(14, ry + 44, pw - 28, 1, cfg.muted)
+        }
+    }
+    let btn_y = ph - 40
+    draw_rect(16, btn_y, pw - 32, 28, cfg.muted)
+    draw_text(16, btn_y, pw - 32, 28, "Clear all", cfg.font_size - 2, cfg.popup_fg, 1, false)
+    hit(16, btn_y, pw - 32, 28, 250)
+}
+
+pub fn draw_popup(mut app: App) needs { Wayland } {
+    if app.popup == 0 { return }
+    let cfg = app.cfg
+    let pw = app.popup_w
+    let ph = app.popup_h
+    if pw <= 0 || ph <= 0 { return }
+    Wayland.bb_popup_progress(ease_u64(app.popup_p).to_i32())
+    Wayland.bb_begin_popup(cfg.popup_border)
+    draw_rect(1, 1, pw - 2, ph - 2, cfg.popup_bg)
+    if app.popup == 1 {
+        draw_popup_audio(mut app, pw, ph)
+    } else if app.popup == 2 {
+        draw_popup_network(app, pw, ph)
+    } else if app.popup == 3 {
+        draw_popup_notifications(app, pw, ph)
+    }
+    Wayland.bb_end()
+}
+
+pub fn close_popup(mut app: App) needs { Wayland } {
+    if app.popup != 0 {
+        Wayland.bb_popup_hide()
+        app.popup = 0
+        app.hover_popup = false
+        app.popup_p = 0
+        app.popup_target = 0
+    }
+}
+
+pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover: bool) needs { Wayland, std.sys.Process, std.sys.Env } {
+    if app.popup == kind {
+        if by_hover {
+            app.hover_popup = true
+            return
+        }
+        if app.hover_popup {
+            app.hover_popup = false
+            return
+        }
+        close_popup(mut app)
+        return
+    }
+    if kind == 1 {
+        refresh_audio(mut app)
+    } else if kind == 2 {
+        refresh_wifi(mut app)
+        spawn("nmcli device wifi rescan >/dev/null 2>&1")
+    } else if kind == 3 {
+        refresh_notifs(mut app)
+    }
+    let ph = popup_height(app, kind)
+    let pw = app.cfg.popup_width
+    app.popup = kind
+    app.hover_popup = by_hover
+    app.popup_p = 0
+    app.popup_target = 1000
+    app.popup_w = pw
+    app.popup_h = ph
+    app.pclick_x = click_x
+    app.pclick_y = click_y
+    let ok = Wayland.bb_popup_show(pw, ph, app.cfg.gap, click_x, click_y)
+    if ok == 0 { app.popup = 0 }
+}
+
+fn set_sink_vol(mut app: App, pct: i32) needs { Wayland } {
+    let p = if pct < 0 { 0 } else if pct > 100 { 100 } else { pct }
+    if p != app.sink_vol {
+        app.sink_vol = p
+        spawn("wpctl set-volume @DEFAULT_AUDIO_SINK@ ${pct}%")
+    }
+}
+
+fn set_src_vol(mut app: App, pct: i32) needs { Wayland } {
+    let p = if pct < 0 { 0 } else if pct > 100 { 100 } else { pct }
+    if p != app.src_vol {
+        app.src_vol = p
+        spawn("wpctl set-volume @DEFAULT_AUDIO_SOURCE@ ${pct}%")
+    }
+}
+
+fn slider_pct(app: App, x: i32, track_x: i32, track_w: i32) -> i32 {
+    if track_w <= 0 { return 0 }
+    let rel = x - track_x
+    if rel < 0 { return 0 }
+    if rel > track_w { return 100 }
+    (rel * 100) / track_w
+}
+
+fn handle_audio_pointer(mut app: App, x: i32, y: i32, is_click: bool, id: i32) needs { Wayland } {
+    if is_click {
+        if id == 201 {
+            let p = slider_pct(app, x, app.sink_track_x, app.sink_track_w)
+            set_sink_vol(mut app, p)
+            return
+        }
+        if id == 204 {
+            let p = slider_pct(app, x, app.src_track_x, app.src_track_w)
+            set_src_vol(mut app, p)
+            return
+        }
+    } else {
+        // Drag: pick the slider whose vertical band contains y.
+        let sy = app.sink_track_y
+        let my = app.src_track_y
+        if y >= sy - 24 && y <= sy + 28 {
+            let p = slider_pct(app, x, app.sink_track_x, app.sink_track_w)
+            set_sink_vol(mut app, p)
+        } else if y >= my - 24 && y <= my + 28 {
+            let p = slider_pct(app, x, app.src_track_x, app.src_track_w)
+            set_src_vol(mut app, p)
+        }
+    }
+}
+
+pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, std.sys.Env } {
+    let kind = e.kind
+    let surf = e.surface
+    let id = e.id
+    if surf == 0 {
+        // Bar events
+        if kind == 7 {
+            if id == 30 {
+                app.drawer_target = 1000
+            } else {
+                app.drawer_target = 0
+            }
+            let kp: i32 = if id == 11 { 2 } else if id == 17 || id == 18 { 1 } else if id == 21 { 3 } else { 0 }
+            if kp != 0 {
+                if app.popup != kp {
+                    open_popup(mut app, kp, e.x, e.y, true)
+                }
+            } else if app.popup != 0 && app.hover_popup {
+                close_popup(mut app)
+            }
+            return
+        }
+        if kind == 8 {
+            app.drawer_target = 0
+            return
+        }
+        if kind == 4 {
+            // scroll on bar
+            if id == 16 {
+                let d = if e.value > 0 { "5%-" } else { "5%+" }
+                spawn("brightnessctl set ${d} >/dev/null 2>&1")
+            }
+            return
+        }
+        if kind == 2 {
+            // right click
+            if id == 17 {
+                app.sink_muted = !app.sink_muted
+                spawn("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
+            } else if id == 18 {
+                app.src_muted = !app.src_muted
+                spawn("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle")
+            }
+            return
+        }
+        if kind != 1 { return }
+        // left click
+        if id >= 100 && id < 200 {
+            let idx = id - 100
+            let resp = niri_request("{\"Action\":{\"FocusWorkspace\":{\"reference\":{\"Index\":${idx}},\"skip_animation\":false}}}")
+            let _ = resp
+            refresh_niri(mut app)
+            return
+        }
+        if id == 20 {
+            if app.lang_count > 0 {
+                let next = (app.lang_idx + 1) % app.lang_count
+                let resp = niri_request("{\"Action\":{\"SwitchLayout\":{\"layout\":{\"Index\":${next}}}}}")
+                let _ = resp
+                refresh_niri(mut app)
+            }
+            return
+        }
+        if id == 11 {
+            open_popup(mut app, 2, e.x, e.y, false)
+            return
+        }
+        if id == 21 {
+            open_popup(mut app, 3, e.x, e.y, false)
+            return
+        }
+        if id == 17 || id == 18 {
+            open_popup(mut app, 1, e.x, e.y, false)
+            return
+        }
+        if id == 12 {
+            spawn("alacritty -e btop >/dev/null 2>&1 &")
+            return
+        }
+        close_popup(mut app)
+    } else if surf == 1 {
+        if app.popup == 1 {
+            if kind == 1 {
+                if id == 200 { close_popup(mut app) } else if id == 202 {
+                    app.sink_muted = !app.sink_muted
+                    spawn("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
+                } else if id == 203 {
+                    app.src_muted = !app.src_muted
+                    spawn("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle")
+                } else {
+                    handle_audio_pointer(mut app, e.x, e.y, true, id)
+                }
+            } else if kind == 3 {
+                handle_audio_pointer(mut app, e.x, e.y, false, 0)
+            }
+        } else if app.popup == 2 {
+            if kind != 1 { return }
+            if id == 200 { close_popup(mut app) } else if id >= 210 && id < 220 {
+                let i: u64 = (id - 210).to_u64()
+                if i < app.wifi.len() {
+                    let ssid = app.wifi[i].ssid.clone()
+                    let q = sh_quote(ssid)
+                    spawn("nmcli device wifi connect ${q} >/dev/null 2>&1")
+                    close_popup(mut app)
+                }
+            }
+        } else if app.popup == 3 {
+            if kind != 1 { return }
+            if id == 200 {
+                close_popup(mut app)
+            } else if id == 250 {
+                spawn("makoctl dismiss --all >/dev/null 2>&1")
+                refresh_notifs(mut app)
+            }
+        }
+    }
+}

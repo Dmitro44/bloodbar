@@ -1,0 +1,190 @@
+namespace bloodbar
+
+fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let r = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
+    .Some(r)
+}
+
+fn config_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    match std.sys.Env.var("BLOODBAR_CONFIG") {
+        .Some(p) => return p
+        .None => {}
+    }
+    let local = try { std.sys.Fs.exists("config.toml")? } catch { std.sys.IoError { .. } => false }
+    if local { return "config.toml" }
+    match std.sys.Env.var("HOME") {
+        .Some(h) => "${h}/.config/bloodbar/config.toml"
+        .None => "/home/velebes/.config/bloodbar/config.toml"
+    }
+}
+
+fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let path = config_path()
+    let text0 = match read_text_opt(path) { .Some(t) => t, .None => "" }
+    let cfg0 = parse_config(text0) ?? Config.default()
+    let excl: i32 = if cfg0.exclusive { 1 } else { 0 }
+    let ok = Wayland.bb_start(cfg0.pos, cfg0.size, cfg0.mt, cfg0.ml, cfg0.mr, cfg0.mb, excl, cfg0.layer)
+    if ok == 0 {
+        std.sys.Stdio.eprintln("bloodbar: failed to open Wayland layer-shell surface")
+        return 1
+    }
+    set_font(cfg0.font)
+    let app = App.new(cfg0, text0)
+    draw_bar(app)
+    refresh_all_on_start(mut app)
+
+    let t0 = std.sys.Clock.now()
+    let last_anim_tick = t0
+    let next_frame_ns: u64 = 0
+    let last_ws = t0
+    let last_audio = t0
+    let last_sys = t0
+    let last_net = t0
+    let last_cfg = t0
+    let last_popup = t0
+    let dirty = true
+
+    loop {
+        let now = std.sys.Clock.now()
+        let drawer_anim = app.drawer_p != app.drawer_target
+        let popup_anim = app.popup != 0 && app.popup_p != app.popup_target
+        let animating = drawer_anim || popup_anim
+
+        if animating {
+            if next_frame_ns == 0 { next_frame_ns = now }
+            if now >= next_frame_ns {
+                let raw_dt = now - last_anim_tick
+                let dt_ns = if raw_dt > 50_000_000 { 50_000_000 } else { raw_dt }
+                last_anim_tick = now
+                if drawer_anim {
+                    let step = (dt_ns * 1000) / 350_000_000
+                    if app.drawer_target > app.drawer_p {
+                        let np = app.drawer_p + step
+                        app.drawer_p = if np > app.drawer_target { app.drawer_target } else { np }
+                    } else {
+                        let dec = if app.drawer_p > step { app.drawer_p - step } else { 0 }
+                        app.drawer_p = if dec < app.drawer_target { app.drawer_target } else { dec }
+                    }
+                }
+                if popup_anim {
+                    let step = (dt_ns * 1000) / 200_000_000
+                    let np = app.popup_p + step
+                    app.popup_p = if np > app.popup_target { app.popup_target } else { np }
+                }
+                next_frame_ns = now + 16_000_000
+                dirty = true
+            }
+        } else {
+            next_frame_ns = 0
+            last_anim_tick = now
+        }
+
+        if now - last_ws >= 300_000_000 {
+            refresh_niri(mut app)
+            refresh_clock(mut app)
+            last_ws = now
+            dirty = true
+        }
+        if !animating && now - last_audio >= 1_000_000_000 {
+            refresh_audio(mut app)
+            last_audio = now
+            dirty = true
+        }
+        if !animating && now - last_sys >= 2_000_000_000 {
+            refresh_system(mut app)
+            last_sys = now
+            dirty = true
+        }
+        if !animating && now - last_net >= 5_000_000_000 {
+            refresh_network(mut app)
+            last_net = now
+            dirty = true
+        }
+        if !animating && app.popup != 0 && now - last_popup >= 1_000_000_000 {
+            last_popup = now
+            if app.popup == 2 {
+                refresh_wifi(mut app)
+                dirty = true
+            } else if app.popup == 3 {
+                refresh_notifs(mut app)
+                dirty = true
+            }
+        }
+        if !animating && now - last_cfg >= 1_000_000_000 {
+            last_cfg = now
+            if read_text_opt(path) is .Some(newtext) {
+                if newtext != app.cfg_text {
+                    match parse_config(newtext) {
+                        .Some(nc) => {
+                            let old_pos = app.cfg.pos
+                            let old_size = app.cfg.size
+                            let old_mt = app.cfg.mt
+                            let old_ml = app.cfg.ml
+                            let old_mr = app.cfg.mr
+                            let old_mb = app.cfg.mb
+                            let old_ex = app.cfg.exclusive
+                            let old_layer = app.cfg.layer
+                            let old_pw = app.cfg.popup_width
+                            app.cfg = nc
+                            app.cfg_text = newtext
+                            set_font(app.cfg.font)
+                            if old_pos != app.cfg.pos || old_size != app.cfg.size || old_mt != app.cfg.mt || old_ml != app.cfg.ml || old_mr != app.cfg.mr || old_mb != app.cfg.mb || old_ex != app.cfg.exclusive || old_layer != app.cfg.layer || old_pw != app.cfg.popup_width {
+                                close_popup(mut app)
+                                let ex2: i32 = if app.cfg.exclusive { 1 } else { 0 }
+                                let _ = Wayland.bb_reconfigure(app.cfg.pos, app.cfg.size, app.cfg.mt, app.cfg.ml, app.cfg.mr, app.cfg.mb, ex2, app.cfg.layer)
+                            }
+                            std.sys.Stdio.eprintln("bloodbar: config reloaded")
+                            dirty = true
+                        }
+                        .None => {
+                            app.cfg_text = newtext
+                            std.sys.Stdio.eprintln("bloodbar: config parse failed; keeping previous config")
+                        }
+                    }
+                }
+            }
+        }
+
+        if dirty {
+            draw_bar(app)
+            if app.popup != 0 {
+                draw_popup(mut app)
+            }
+            dirty = false
+        }
+
+        let wait_ms: i32 = if animating {
+            let now2 = std.sys.Clock.now()
+            if next_frame_ns > now2 {
+                let rem = (next_frame_ns - now2) / 1_000_000
+                if rem < 1 { 1 } else if rem > 16 { 16 } else { rem.to_i32() }
+            } else {
+                0
+            }
+        } else {
+            200
+        }
+        let w = Wayland.bb_wait(wait_ms)
+        if w < 0 { return 1 }
+        loop {
+            let e = Event { kind: 0, surface: 0, id: 0, x: 0, y: 0, value: 0 }
+            if Wayland.bb_next_event(mut e) == 0 { break }
+            if e.kind == 5 {
+                dirty = true
+            } else if e.kind == 6 {
+                app.popup_w = e.x
+                app.popup_h = e.y
+                dirty = true
+            } else {
+                handle_event(mut app, e)
+                dirty = true
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    provide { bloodbar.Wayland } {
+        run()
+    }
+}

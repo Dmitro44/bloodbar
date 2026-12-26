@@ -1,0 +1,40 @@
+namespace bloodbar
+
+test "parse_volume reads wpctl output" {
+    let (v, m) = parse_volume("Volume: 0.57")
+    assert v == 57
+    assert !m
+    let (v2, m2) = parse_volume("Volume: 0.86 [MUTED]")
+    assert v2 == 86
+    assert m2
+    let (v3, _) = parse_volume("Volume: 1.00")
+    assert v3 == 100
+    let (v4, _) = parse_volume("Volume: 0.05")
+    assert v4 == 5
+}
+
+test "parse_workspaces extracts sorted indices and flags" {
+    let app = App.new(Config.default(), "")
+    let resp = "{\"Ok\":{\"Workspaces\":[{\"id\":6,\"idx\":4,\"is_urgent\":false,\"is_focused\":false},{\"id\":1,\"idx\":1,\"is_urgent\":false,\"is_focused\":true},{\"id\":3,\"idx\":2,\"is_urgent\":true,\"is_focused\":false}]}}"
+    parse_workspaces(resp, mut app)
+    assert app.ws.len() == 3
+    assert app.ws[0].idx == 1
+    assert app.ws[0].focused
+    assert app.ws[1].idx == 2
+    assert app.ws[1].urgent
+    assert app.ws[2].idx == 4
+}
+
+test "parse_notifs extracts summary and body" {
+    let json = "[{\"summary\":\"Hello\",\"body\":\"World\"},{\"summary\":\"Second\",\"body\":\"Line\\nTwo\"}]"
+    let ns = parse_notifs(json)
+    assert ns.len() == 2
+    assert ns[0].summary == "Hello"
+    assert ns[0].body == "World"
+    assert ns[1].summary == "Second"
+    assert ns[1].body == "Line\nTwo"
+    let ns2 = parse_notifs("[{\"summary\":\"Привет\",\"body\":\"Мир\"}]")
+    assert ns2.len() == 1
+    assert ns2[0].summary == "Привет"
+    assert ns2[0].body == "Мир"
+}

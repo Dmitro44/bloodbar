@@ -1,0 +1,526 @@
+namespace bloodbar
+
+@derive(Copy)
+pub struct WsInfo {
+    pub idx: i32
+    pub focused: bool
+    pub urgent: bool
+}
+
+pub struct WifiInfo {
+    pub ssid: str
+    pub signal: i32
+    pub active: bool
+}
+
+pub struct NotifInfo {
+    pub summary: str
+    pub body: str
+}
+
+pub struct App {
+    pub cfg: Config
+    pub cfg_text: str
+
+    pub popup: i32
+    pub hover_popup: bool
+    pub drawer_p: u64
+    pub drawer_target: u64
+    pub popup_p: u64
+    pub popup_target: u64
+    pub pclick_x: i32
+    pub pclick_y: i32
+    pub popup_w: i32
+    pub popup_h: i32
+
+    pub clock_h: str
+    pub clock_m: str
+    pub clock_d: str
+    pub clock_mo: str
+    pub clock_line: str
+
+    pub ws: Vec<WsInfo>
+    pub lang: str
+    pub lang_count: i32
+    pub lang_idx: i32
+
+    pub net_kind: i32
+    pub net_ssid: str
+
+    pub cpu: i32
+    pub mem: i32
+    pub temp: i32
+    pub prev_cpu_total: u64
+    pub prev_cpu_idle: u64
+    pub cpu_init: bool
+
+    pub backlight: i32
+
+    pub sink_vol: i32
+    pub sink_muted: bool
+    pub src_vol: i32
+    pub src_muted: bool
+
+    pub battery: i32
+    pub battery_status: str
+
+    pub wifi: Vec<WifiInfo>
+    pub notifs: Vec<NotifInfo>
+
+    pub sink_track_x: i32
+    pub sink_track_w: i32
+    pub sink_track_y: i32
+    pub src_track_x: i32
+    pub src_track_w: i32
+    pub src_track_y: i32
+}
+
+pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
+    App {
+        cfg
+        cfg_text
+        popup: 0
+        hover_popup: false
+        drawer_p: 0
+        drawer_target: 0
+        popup_p: 0
+        popup_target: 0
+        pclick_x: 0
+        pclick_y: 0
+        popup_w: 0
+        popup_h: 0
+        clock_h: "--"
+        clock_m: "--"
+        clock_d: "--"
+        clock_mo: "--"
+        clock_line: "--:--"
+        ws: Vec.new()
+        lang: "--"
+        lang_count: 0
+        lang_idx: 0
+        net_kind: 0
+        net_ssid: ""
+        cpu: 0
+        mem: 0
+        temp: 0
+        prev_cpu_total: 0
+        prev_cpu_idle: 0
+        cpu_init: false
+        backlight: 0
+        sink_vol: 0
+        sink_muted: false
+        src_vol: 0
+        src_muted: false
+        battery: 0
+        battery_status: ""
+        wifi: Vec.new()
+        notifs: Vec.new()
+        sink_track_x: 0
+        sink_track_w: 0
+        sink_track_y: 0
+        src_track_x: 0
+        src_track_w: 0
+        src_track_y: 0
+    }
+}
+
+priv fn find_opt(s: str, needle: str) -> Option<u64> {
+    let r = try { s.find(needle)? } catch { std.NotFound { .. } => return .None }
+    .Some(r)
+}
+
+priv fn find_from_opt(s: str, needle: str, from: u64) -> Option<u64> {
+    let r = try { s.find_from(needle, from)? } catch { std.NotFound { .. } => return .None }
+    .Some(r)
+}
+
+priv fn digits_at(s: str, at: u64) -> (i64, u64) {
+    let start = at
+    let i = at
+    let neg = false
+    if i < s.len() && s.byte(i) == '-' { i += 1 } else {}
+    let first = i
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= '0' && b <= '9' { i += 1 } else { break }
+    }
+    if i == first {
+        return (0, start)
+    }
+    let n: u64 = try { std.num.parse_u64(s[first..i])? } catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+    if neg { (-n.to_i64(), i) } else { (n.to_i64(), i) }
+}
+
+priv fn json_string_after(s: str, at: u64) -> str {
+    let i = at
+    while i < s.len() && s.byte(i) != '"' { i += 1 }
+    if i >= s.len() { return "" }
+    i += 1
+    let out = std.bytes.Bytes.new()
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '"' { return out.into_str_lossy() }
+        if b == '\\' && i + 1 < s.len() {
+            i += 1
+            let e = s.byte(i)
+            if e == 'n' { out.push_str("\n") } else if e == 't' { out.push_str(" ") } else { out.push_byte(e) }
+            i += 1
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+fn parse_workspaces(resp: str, mut app: App) {
+    let out: Vec<WsInfo> = []
+    let pos: u64 = 0
+    loop {
+        let found = match find_from_opt(resp, "\"idx\":", pos) {
+            .Some(p) => p
+            .None => break
+        }
+        let (idx_n, after_idx) = digits_at(resp, found + 6)
+        let obj_end = match find_from_opt(resp, "}", after_idx) {
+            .Some(p) => p
+            .None => resp.len()
+        }
+        let chunk = resp[after_idx..obj_end]
+        let focused = match find_opt(chunk, "\"is_focused\":true") {
+            .Some(_) => true
+            .None => false
+        }
+        let urgent = match find_opt(chunk, "\"is_urgent\":true") {
+            .Some(_) => true
+            .None => false
+        }
+        if idx_n > 0 {
+            out.push(WsInfo { idx: idx_n.to_i32(), focused, urgent })
+        }
+        pos = obj_end + 1
+    }
+    out.sort_by { a, b => a.idx.cmp(b.idx) }
+    app.ws = out
+}
+
+fn parse_layouts(resp: str, mut app: App) {
+    let current = match find_opt(resp, "\"current_idx\":") {
+        .Some(p) => {
+            let (n, _) = digits_at(resp, p + 14)
+            n.to_i32()
+        }
+        .None => 0
+    }
+    let start = match find_opt(resp, "\"names\":") {
+        .Some(p) => p
+        .None => return
+    }
+    let end = match find_from_opt(resp, "]", start) {
+        .Some(p) => p
+        .None => resp.len()
+    }
+    let chunk = resp[start..end]
+    let count: i32 = 0
+    let pos: u64 = 0
+    loop {
+        let q = match find_from_opt(chunk, "\"", pos) {
+            .Some(p) => p
+            .None => break
+        }
+        let q2 = match find_from_opt(chunk, "\"", q + 1) {
+            .Some(p) => p
+            .None => break
+        }
+        let name = chunk[q + 1..q2]
+        if name.starts_with("English") {
+            app.lang = "US"
+        } else if name.starts_with("Russian") || name.starts_with("Русск") {
+            app.lang = "RU"
+        } else if name.len >= 2 {
+            app.lang = name[0..2].clone()
+        }
+        count += 1
+        pos = q2 + 1
+    }
+    app.lang_count = count
+    app.lang_idx = current
+    if count == 0 { app.lang = "--" }
+}
+
+pub fn refresh_niri(mut app: App) needs { Wayland } {
+    let resp = niri_request("\"Workspaces\"")
+    if !resp.is_empty() { parse_workspaces(resp, mut app) }
+    let resp2 = niri_request("\"KeyboardLayouts\"")
+    if !resp2.is_empty() { parse_layouts(resp2, mut app) }
+}
+
+pub fn refresh_clock(mut app: App) needs { std.sys.Clock } {
+    let ts = std.sys.Clock.wall()
+    let dt = try { std.time.local(ts)? } catch { std.sys.IoError { .. } => return }
+    app.clock_h = std.time.format_civil(dt, "%H")
+    app.clock_m = std.time.format_civil(dt, "%M")
+    app.clock_d = std.time.format_civil(dt, "%d")
+    app.clock_mo = std.time.format_civil(dt, "%m")
+    app.clock_line = std.time.format_civil(dt, "%H:%M %d.%m")
+}
+
+priv fn parse_volume(text: str) -> (i32, bool) {
+    let muted = match find_opt(text, "MUTED") {
+        .Some(_) => true
+        .None => false
+    }
+    let at = match find_opt(text, "Volume:") {
+        .Some(p) => p + 7
+        .None => return (0, muted)
+    }
+    let start = at
+    while start < text.len() && text.byte(start) == ' ' { start += 1 }
+    let (whole, after) = digits_at(text, start)
+    let frac: i64 = 0
+    if after < text.len() && text.byte(after) == '.' {
+        let i = after + 1
+        let d1: i64 = 0
+        let d2: i64 = 0
+        if i < text.len() && text.byte(i) >= '0' && text.byte(i) <= '9' {
+            d1 = (text.byte(i) - '0').to_i64()
+            if i + 1 < text.len() && text.byte(i + 1) >= '0' && text.byte(i + 1) <= '9' {
+                d2 = (text.byte(i + 1) - '0').to_i64()
+            }
+        }
+        frac = d1 * 10 + d2
+    }
+    let pct = whole * 100 + frac
+    let clamped = if pct < 0 { 0 } else if pct > 150 { 150 } else { pct }
+    (clamped.to_i32(), muted)
+}
+
+pub fn refresh_audio(mut app: App) needs { std.sys.Process, std.sys.Env } {
+    let sink = sh_try("wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null")
+    if !sink.is_empty() {
+        let (v, m) = parse_volume(sink)
+        app.sink_vol = v
+        app.sink_muted = m
+    }
+    let src = sh_try("wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null")
+    if !src.is_empty() {
+        let (v, m) = parse_volume(src)
+        app.src_vol = v
+        app.src_muted = m
+    }
+}
+
+pub fn refresh_network(mut app: App) needs { std.sys.Process, std.sys.Env } {
+    let text = sh_try("nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null")
+    let kind: i32 = 0
+    let ssid: str = ""
+    for line in text.lines() {
+        let parts = line.split(":")
+        if parts.len() < 4 { continue }
+        let dev_type = parts[1].clone()
+        let state = parts[2].clone()
+        let conn = parts[3].clone()
+        if state.starts_with("connected") {
+            if dev_type == "wifi" {
+                kind = 1
+                ssid = conn
+            } else if dev_type == "ethernet" && kind == 0 {
+                kind = 2
+                ssid = conn
+            }
+        }
+    }
+    app.net_kind = kind
+    app.net_ssid = ssid
+}
+
+priv fn read_trim(path: str) -> str needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } | std.Malformed { .. } => return "" }
+    raw.trim().clone()
+}
+
+priv fn refresh_cpu(mut app: App) needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text("/proc/stat")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => return }
+    let lines = raw.lines()
+    if lines.len() == 0 { return }
+    let first = lines[0]
+    let toks = first.split(" ")
+    let vals: Vec<u64> = []
+    for tok in toks {
+        if tok.is_empty() || tok == "cpu" { continue }
+        let n: u64 = std.num.parse_u64(tok) ?? 0
+        vals.push(n)
+    }
+    if vals.len() < 4 { return }
+    let idle = vals[3] + (if vals.len() > 4 { vals[4] } else { 0 })
+    let total: u64 = 0
+    for v in vals { total += v }
+    if app.cpu_init {
+        let dt = total - app.prev_cpu_total
+        let di = idle - app.prev_cpu_idle
+        if dt > 0 {
+            app.cpu = (((dt - di) * 100) / dt).to_i32()
+        }
+    }
+    app.prev_cpu_total = total
+    app.prev_cpu_idle = idle
+    app.cpu_init = true
+}
+
+priv fn refresh_mem(mut app: App) needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text("/proc/meminfo")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => return }
+    let total: u64 = 0
+    let avail: u64 = 0
+    for line in raw.lines() {
+        if line.starts_with("MemTotal:") {
+            let toks = line.split_whitespace()
+            if toks.len() >= 2 { total = std.num.parse_u64(toks[1]) ?? 0 }
+        } else if line.starts_with("MemAvailable:") {
+            let toks = line.split_whitespace()
+            if toks.len() >= 2 { avail = std.num.parse_u64(toks[1]) ?? 0 }
+        }
+    }
+    if total > 0 {
+        let used = if total > avail { total - avail } else { 0 }
+        app.mem = ((used * 100) / total).to_i32()
+    }
+}
+
+priv fn refresh_temp(mut app: App) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list("/sys/class/thermal")? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.name.starts_with("thermal_zone") {
+            let p = "/sys/class/thermal/${e.name}/temp"
+            let s = read_trim(p)
+            if !s.is_empty() {
+                let raw: i64 = std.num.parse_i64(s) ?? 0
+                app.temp = (raw / 1000).to_i32()
+                return
+            }
+        }
+    }
+}
+
+priv fn refresh_backlight(mut app: App) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list("/sys/class/backlight")? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        let base = "/sys/class/backlight/${e.name}"
+        let cur = std.num.parse_u64(read_trim("${base}/brightness")) ?? 0
+        let max = std.num.parse_u64(read_trim("${base}/max_brightness")) ?? 0
+        if max > 0 {
+            app.backlight = ((cur * 100) / max).to_i32()
+            return
+        }
+    }
+}
+
+priv fn refresh_battery(mut app: App) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list("/sys/class/power_supply")? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.name.starts_with("BAT") {
+            let base = "/sys/class/power_supply/${e.name}"
+            let cap = read_trim("${base}/capacity")
+            if !cap.is_empty() {
+                app.battery = (std.num.parse_u64(cap) ?? 0).to_i32()
+            }
+            app.battery_status = read_trim("${base}/status")
+            return
+        }
+    }
+}
+
+pub fn refresh_system(mut app: App) needs { std.sys.Fs } {
+    refresh_cpu(mut app)
+    refresh_mem(mut app)
+    refresh_temp(mut app)
+    refresh_backlight(mut app)
+    refresh_battery(mut app)
+}
+
+priv fn terse_fields(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == '\\' && i + 1 < line.len() {
+            cur.push_byte(line.byte(i + 1))
+            i += 2
+        } else if b == ':' {
+            out.push(cur.into_str_lossy())
+            cur = std.bytes.Bytes.new()
+            i += 1
+        } else {
+            cur.push_byte(b)
+            i += 1
+        }
+    }
+    out.push(cur.into_str_lossy())
+    out
+}
+
+pub fn refresh_wifi(mut app: App) needs { std.sys.Process, std.sys.Env } {
+    let text = sh_try("nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no 2>/dev/null")
+    let list: Vec<WifiInfo> = []
+    for line in text.lines() {
+        let parts = terse_fields(line)
+        if parts.len() < 4 { continue }
+        let ssid = parts[1].clone()
+        if ssid.is_empty() { continue }
+        let active = parts[0].trim() == "*"
+        let sig = (std.num.parse_i64(parts[2]) ?? 0).to_i32()
+        let mut_dup = false
+        for w in list {
+            if w.ssid == ssid { mut_dup = true }
+        }
+        if !mut_dup {
+            list.push(WifiInfo { ssid, signal: sig, active })
+            if list.len() >= 9 { break }
+        }
+    }
+    app.wifi = list
+}
+
+priv fn parse_notifs(json: str) -> Vec<NotifInfo> {
+    let out: Vec<NotifInfo> = []
+    let pos: u64 = 0
+    loop {
+        let ssum = match find_from_opt(json, "\"summary\":", pos) {
+            .Some(p) => p
+            .None => break
+        }
+        let summary = json_string_after(json, ssum + 10).trim().clone()
+        let bpos = match find_from_opt(json, "\"body\":", ssum) {
+            .Some(p) => p
+            .None => json.len()
+        }
+        let body = if bpos < json.len() { json_string_after(json, bpos + 7).trim().clone() } else { "" }
+        if !summary.is_empty() || !body.is_empty() {
+            out.push(NotifInfo { summary, body })
+        }
+        if out.len() >= 6 { break }
+        pos = if bpos < json.len() { bpos + 7 } else { json.len() }
+        if pos >= json.len() { break }
+    }
+    out
+}
+
+pub fn refresh_notifs(mut app: App) needs { std.sys.Process, std.sys.Env } {
+    let active = sh_try("makoctl list -j 2>/dev/null")
+    let mut_use = parse_notifs(active)
+    if mut_use.len() == 0 {
+        let hist = sh_try("makoctl history -j 2>/dev/null")
+        mut_use = parse_notifs(hist)
+    }
+    app.notifs = mut_use
+}
+
+pub fn refresh_all_on_start(mut app: App) needs { Wayland, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    refresh_clock(mut app)
+    refresh_niri(mut app)
+    refresh_audio(mut app)
+    refresh_network(mut app)
+    refresh_system(mut app)
+    refresh_system(mut app)
+    refresh_wifi(mut app)
+}
