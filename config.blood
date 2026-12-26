@@ -19,6 +19,8 @@ pub struct Config {
     pub popup_font: str
     pub font_size: i32
     pub clock_size: i32
+    pub clock_gap: i32
+    pub clock_line_gap: i32
     pub padding: i32
     pub popup_bg: u32
     pub popup_fg: u32
@@ -57,6 +59,8 @@ pub fn Config.default() -> Config {
         popup_font: "Montserrat"
         font_size: 16
         clock_size: 18
+        clock_gap: 15
+        clock_line_gap: 0
         padding: 6
         popup_bg: 0xf2212121
         popup_fg: 0xffffffff
@@ -190,6 +194,8 @@ pub fn parse_config(text: str) -> Option<Config> {
         popup_font: str_or(style, "popup_font", "Montserrat")
         font_size: int_or(style, "font_size", base.font_size)
         clock_size: int_or(style, "clock_size", base.clock_size)
+        clock_gap: int_or(style, "clock_gap", base.clock_gap)
+        clock_line_gap: int_or(style, "clock_line_gap", base.clock_line_gap)
         padding: int_or(style, "padding", base.padding)
         popup_bg: parse_color(str_or(style, "popup_background", "#212121f2"), base.popup_bg)
         popup_fg: parse_color(str_or(style, "popup_foreground", "#ffffff"), base.popup_fg)
