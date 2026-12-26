@@ -780,6 +780,33 @@ priv fn round_i32_text(raw: str) -> i32 {
     signed.to_i32()
 }
 
+priv fn round_tenths_text(raw: str) -> i32 {
+    let t = raw.trim()
+    if t.is_empty() { return 0 }
+    let neg = t.byte(0) == '-'
+    let start: u64 = if neg { 1 } else { 0 }
+    let i = start
+    while i < t.len() {
+        let b = t.byte(i)
+        if b >= '0' && b <= '9' { i += 1 } else { break }
+    }
+    let whole_s: str = if i > start { t[start..i].clone() } else { "0" }
+    let whole: i64 = std.num.parse_i64(whole_s) ?? 0
+    let frac: i64 = 0
+    let round_up = false
+    if i + 1 < t.len() && t.byte(i) == '.' {
+        let d = t.byte(i + 1)
+        if d >= '0' && d <= '9' { frac = (d - '0').to_i64() }
+        if i + 2 < t.len() {
+            let d2 = t.byte(i + 2)
+            if d2 >= '5' && d2 <= '9' { round_up = true }
+        }
+    }
+    let mag = whole * 10 + frac + (if round_up { 1 } else { 0 })
+    let signed: i64 = if neg { -mag } else { mag }
+    signed.to_i32()
+}
+
 priv fn wjson_array_items(s: str, key: str) -> Vec<str> {
     let arr = wjson_container(s, key, '[', ']')
     let out: Vec<str> = []
@@ -904,7 +931,8 @@ priv fn parse_weather_forecast(resp: str, mut app: App) -> bool {
     app.weather_code = round_i32_text(wjson_number_text(cur, "weather_code"))
     app.weather_is_day = round_i32_text(wjson_number_text(cur, "is_day")) != 0
     app.weather_humidity = round_i32_text(wjson_number_text(cur, "relative_humidity_2m"))
-    app.weather_wind = round_i32_text(wjson_number_text(cur, "wind_speed_10m"))
+    let wind_kmh_tenths = round_tenths_text(wjson_number_text(cur, "wind_speed_10m"))
+    app.weather_wind = (wind_kmh_tenths * 10 + 18) / 36
     app.weather_wind_dir = round_i32_text(wjson_number_text(cur, "wind_direction_10m"))
     app.weather_pressure = round_i32_text(wjson_number_text(cur, "surface_pressure"))
     app.weather_precip = first_precip

@@ -228,6 +228,12 @@ fn weather_wind_label(deg: i32) -> str {
     dirs[idx.to_u64()].clone()
 }
 
+fn weather_wind_text(tenths: i32) -> str {
+    let a = if tenths < 0 { -tenths } else { tenths }
+    let sign = if tenths < 0 { "-" } else { "" }
+    "${sign}${a / 10}.${a % 10} m/s"
+}
+
 fn weather_day_label(day: WeatherDay, i: i32) -> str {
     if i == 0 { return "Today" }
     let labels: [str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -1087,7 +1093,7 @@ fn draw_popup_weather(app: App, pw: i32, ph: i32) needs { Wayland } {
     let srise = if app.weather_sunrise.is_empty() { "--" } else { app.weather_sunrise.clone() }
     let sset = if app.weather_sunset.is_empty() { "--" } else { app.weather_sunset.clone() }
     draw_weather_metric(app, "HUMIDITY", "${app.weather_humidity}%", margin, gy, col_w)
-    draw_weather_metric(app, "WIND", "${weather_wind_label(app.weather_wind_dir)} ${app.weather_wind} km/h", margin + col_w, gy, col_w)
+    draw_weather_metric(app, "WIND", "${weather_wind_label(app.weather_wind_dir)} ${weather_wind_text(app.weather_wind)}", margin + col_w, gy, col_w)
     draw_weather_metric(app, "RAIN", pval, margin + col_w * 2, gy, col_w)
     draw_weather_metric(app, "PRESSURE", "${app.weather_pressure} hPa", margin, gy + 44, col_w)
     draw_weather_metric(app, "SUNRISE", srise, margin + col_w, gy + 44, col_w)

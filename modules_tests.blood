@@ -66,7 +66,8 @@ test "weather parsers handle forecast, geocoding and ip location" {
     assert app.weather_code == 3
     assert !app.weather_is_day
     assert app.weather_humidity == 84
-    assert app.weather_wind == 8
+    assert app.weather_wind == 22
+    assert weather_wind_text(app.weather_wind) == "2.2 m/s"
     assert app.weather_wind_dir == 210
     assert app.weather_pressure == 1001
     assert app.weather_precip == 0
