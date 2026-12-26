@@ -37,16 +37,19 @@ test "parse_layouts picks the active layout name" {
     assert app.lang == "US"
 }
 
-test "parse_notifs extracts summary and body" {
-    let json = "[{\"summary\":\"Hello\",\"body\":\"World\"},{\"summary\":\"Second\",\"body\":\"Line\\nTwo\"}]"
+test "parse_notifs extracts id, summary and body" {
+    let json = "[{\"id\":2,\"summary\":\"Hello\",\"body\":\"World\"},{\"id\":3,\"summary\":\"Second\",\"body\":\"Line\\nTwo\"}]"
     let ns = parse_notifs(json)
     assert ns.len() == 2
+    assert ns[0].id == 2
     assert ns[0].summary == "Hello"
     assert ns[0].body == "World"
+    assert ns[1].id == 3
     assert ns[1].summary == "Second"
     assert ns[1].body == "Line\nTwo"
-    let ns2 = parse_notifs("[{\"summary\":\"Привет\",\"body\":\"Мир\"}]")
+    let ns2 = parse_notifs("[{\"id\":4,\"summary\":\"Привет\",\"body\":\"Мир\"}]")
     assert ns2.len() == 1
+    assert ns2[0].id == 4
     assert ns2[0].summary == "Привет"
     assert ns2[0].body == "Мир"
 }

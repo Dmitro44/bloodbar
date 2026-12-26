@@ -559,7 +559,7 @@ fn draw_popup_audio(mut app: App, pw: i32, ph: i32) needs { Wayland } {
     app.sink_track_x = 16
     app.sink_track_w = track_w
     app.sink_track_y = 84
-    draw_text(pw - 48, 74, 32, 20, "${app.sink_vol}%", 12, cfg.muted, 2, false)
+    draw_text(pw - 54, 73, 38, 22, "${app.sink_vol}%", 13, cfg.popup_fg, 2, false)
     draw_slider_line(app, app.sink_vol, 16, 84, track_w, 201)
     draw_toggle(app, pw, 50, app.sink_muted, 202)
     draw_rect(0, 112, pw, 1, hairline(cfg))
@@ -568,7 +568,7 @@ fn draw_popup_audio(mut app: App, pw: i32, ph: i32) needs { Wayland } {
     app.src_track_x = 16
     app.src_track_w = track_w
     app.src_track_y = 152
-    draw_text(pw - 48, 142, 32, 20, "${app.src_vol}%", 12, cfg.muted, 2, false)
+    draw_text(pw - 54, 141, 38, 22, "${app.src_vol}%", 13, cfg.popup_fg, 2, false)
     draw_slider_line(app, app.src_vol, 16, 152, track_w, 204)
     draw_toggle(app, pw, 118, app.src_muted, 203)
 }
@@ -951,8 +951,13 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
             if id == 200 {
                 close_popup(mut app)
             } else if id == 250 {
+                let maxid: i64 = 0
+                for n in app.notifs {
+                    if n.id > maxid { maxid = n.id }
+                }
+                if maxid > app.notif_cleared_id { app.notif_cleared_id = maxid }
+                app.notifs = Vec.new()
                 spawn("makoctl dismiss --all >/dev/null 2>&1")
-                refresh_notifs(mut app)
                 sync_popup_size(mut app)
             }
         }

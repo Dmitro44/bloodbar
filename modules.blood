@@ -14,6 +14,7 @@ pub struct WifiInfo {
 }
 
 pub struct NotifInfo {
+    pub id: i64
     pub summary: str
     pub body: str
 }
@@ -32,6 +33,7 @@ pub struct App {
     pub popup_close_at: u64
     pub audio_refresh_at: u64
     pub audio_ignore_until: u64
+    pub notif_cleared_id: i64
     pub hover_id: i32
     pub pclick_x: i32
     pub pclick_y: i32
@@ -98,6 +100,7 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         popup_close_at: 0
         audio_refresh_at: 0
         audio_ignore_until: 0
+        notif_cleared_id: 0
         hover_id: 0
         pclick_x: 0
         pclick_y: 0
@@ -521,7 +524,12 @@ priv fn parse_notifs(json: str) -> Vec<NotifInfo> {
     let out: Vec<NotifInfo> = []
     let pos: u64 = 0
     loop {
-        let ssum = match find_from_opt(json, "\"summary\":", pos) {
+        let idpos = match find_from_opt(json, "\"id\":", pos) {
+            .Some(p) => p
+            .None => break
+        }
+        let (idn, _) = digits_at(json, idpos + 5)
+        let ssum = match find_from_opt(json, "\"summary\":", idpos) {
             .Some(p) => p
             .None => break
         }
@@ -532,7 +540,7 @@ priv fn parse_notifs(json: str) -> Vec<NotifInfo> {
         }
         let body = if bpos < json.len() { json_string_after(json, bpos + 7).trim().clone() } else { "" }
         if !summary.is_empty() || !body.is_empty() {
-            out.push(NotifInfo { summary, body })
+            out.push(NotifInfo { id: idn, summary, body })
         }
         if out.len() >= 6 { break }
         pos = if bpos < json.len() { bpos + 7 } else { json.len() }
@@ -546,7 +554,14 @@ pub fn refresh_notifs(mut app: App) needs { std.sys.Process, std.sys.Env } {
     let mut_use = parse_notifs(active)
     if mut_use.len() == 0 {
         let hist = sh_try("makoctl history -j 2>/dev/null")
-        mut_use = parse_notifs(hist)
+        let all = parse_notifs(hist)
+        let kept: Vec<NotifInfo> = []
+        for n in all {
+            if n.id > app.notif_cleared_id {
+                kept.push(n.clone())
+            }
+        }
+        mut_use = kept
     }
     app.notifs = mut_use
 }
