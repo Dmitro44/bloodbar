@@ -100,7 +100,6 @@ struct bb_state {
     int last_hover_id;
     int last_popup_hover_id;
     int popup_leave_pending;
-    int bar_leave_pending;
 
     struct bb_event events[MAX_EVENTS];
     int ev_head, ev_tail;
@@ -339,12 +338,11 @@ static void pointer_enter(void *data, struct wl_pointer *p, uint32_t serial,
     S.last_hover_id = -1;
     if (surf == S.popup_surf) {
         S.popup_leave_pending = 0;
-        S.bar_leave_pending = 0;
         S.last_popup_hover_id = -1;
         emit(11, 1, 0, 0, 0, 0);
         emit_popup_hover();
     }
-    if (surf == S.bar_surf) { S.bar_leave_pending = 0; emit_bar_hover(); }
+    if (surf == S.bar_surf) { emit_bar_hover(); }
 }
 static void pointer_leave(void *data, struct wl_pointer *p, uint32_t serial,
                           struct wl_surface *surf) {
@@ -352,7 +350,7 @@ static void pointer_leave(void *data, struct wl_pointer *p, uint32_t serial,
     if (S.pointer_surface == surf) S.pointer_surface = NULL;
     if (surf == S.bar_surf) {
         S.last_hover_id = -1;
-        S.bar_leave_pending = 1;
+        emit(8, 0, 0, 0, 0, 0);
     }
     if (surf == S.popup_surf) {
         S.popup_leave_pending = 1;
@@ -361,11 +359,6 @@ static void pointer_leave(void *data, struct wl_pointer *p, uint32_t serial,
 }
 
 static void flush_pointer_leave(void) {
-    if (S.bar_leave_pending) {
-        S.bar_leave_pending = 0;
-        int to_popup = (S.pointer_surface == S.popup_surf && S.popup_surf != NULL);
-        emit(8, 0, to_popup ? 1 : 0, 0, 0, 0);
-    }
     if (S.popup_leave_pending && S.ptr_buttons == 0) {
         S.popup_leave_pending = 0;
         if (S.pointer_surface != S.bar_surf) emit(9, 1, 0, 0, 0, 0);
