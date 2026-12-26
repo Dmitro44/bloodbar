@@ -1417,7 +1417,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
         if kind == 8 {
             app.hover_id = 0
             app.drawer_target = 0
-            if app.popup != 0 && app.hover_popup {
+            if app.popup != 0 {
                 app.popup_close_at = std.sys.Clock.now() + 150_000_000
             }
             return
@@ -1443,6 +1443,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             // right click
             if id >= 400 && id < 420 {
                 let idx = id - 400
+                close_popup_now(mut app)
                 if popup_enabled(app.cfg, "tray-expander") {
                     let cnt = Wayland.bb_tray_menu_open(idx)
                     if cnt > 0 {
@@ -1471,6 +1472,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
         // left click
         if id >= 400 && id < 420 {
             let idx = id - 400
+            close_popup_now(mut app)
             let ok = Wayland.bb_tray_activate(idx, 0)
             if ok == 0 && popup_enabled(app.cfg, "tray-expander") {
                 let cnt = Wayland.bb_tray_menu_open(idx)
