@@ -620,7 +620,8 @@ pub fn draw_popup(mut app: App) needs { Wayland } {
     let ph = app.popup_h
     if pw <= 0 || ph <= 0 { return }
     Wayland.bb_popup_progress(ease_u64(app.popup_p).to_i32())
-    Wayland.bb_begin_popup(cfg.popup_border)
+    Wayland.bb_begin_popup(0)
+    draw_rect(0, 0, pw, ph, cfg.popup_border)
     draw_rect(1, 1, pw - 2, ph - 2, cfg.popup_bg)
     if app.popup == 1 {
         draw_popup_audio(mut app, pw, ph)

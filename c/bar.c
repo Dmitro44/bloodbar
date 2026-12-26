@@ -91,6 +91,7 @@ struct bb_state {
     uint32_t popup_anchor;
     int popup_base_mt, popup_base_mr, popup_base_mb, popup_base_ml;
     int popup_click_x, popup_click_y, popup_gap;
+    int popup_dx, popup_dy;
 
     struct wl_surface *pointer_surface;
     double ptr_x, ptr_y;
@@ -734,11 +735,18 @@ static int start_frame(int which, uint32_t bg) {
     S.draw_w = w; S.draw_h = h;
     S.shm_data = data; S.shm_size = size;
     S.frame_nhits = 0;
-    cairo_set_source_rgba(S.cr, ((bg >> 16) & 0xff) / 255.0, ((bg >> 8) & 0xff) / 255.0,
-                          (bg & 0xff) / 255.0, ((bg >> 24) & 0xff) / 255.0);
     cairo_set_operator(S.cr, CAIRO_OPERATOR_SOURCE);
-    cairo_paint(S.cr);
-    cairo_set_operator(S.cr, CAIRO_OPERATOR_OVER);
+    if (which == 1) {
+        cairo_set_source_rgba(S.cr, 0, 0, 0, 0);
+        cairo_paint(S.cr);
+        cairo_set_operator(S.cr, CAIRO_OPERATOR_OVER);
+        cairo_translate(S.cr, S.popup_dx, S.popup_dy);
+    } else {
+        cairo_set_source_rgba(S.cr, ((bg >> 16) & 0xff) / 255.0, ((bg >> 8) & 0xff) / 255.0,
+                              (bg & 0xff) / 255.0, ((bg >> 24) & 0xff) / 255.0);
+        cairo_paint(S.cr);
+        cairo_set_operator(S.cr, CAIRO_OPERATOR_OVER);
+    }
     // Keep wl_buffer pointer in data for commit: stash via surface user data? Use sb->buf field.
     // We find it via cairo user data on csurf.
     cairo_surface_set_user_data(S.csurf, (const cairo_user_data_key_t *)&S, sb, NULL);
@@ -798,6 +806,7 @@ void bb_text(int x, int y, int w, int h, const char *text, size_t len,
 
 void bb_hit(int x, int y, int w, int h, int id) {
     if (S.cr && S.frame_nhits < MAX_HITS) {
+        if (S.drawing == 2) { x += S.popup_dx; y += S.popup_dy; }
         S.frame_hits[S.frame_nhits++] = (struct hit){ x, y, w, h, id };
     }
 }
@@ -953,6 +962,8 @@ int bb_popup_show(int pw, int ph, int gap, int click_x, int click_y) {
     S.popup_visible = 1;
     S.popup_configured = 0;
     S.popup_nhits = 0;
+    S.popup_dx = 0;
+    S.popup_dy = 0;
     wl_surface_attach(S.popup_surf, NULL, 0, 0);
     wl_surface_commit(S.popup_surf);
     wl_display_flush(S.dpy);
@@ -978,20 +989,20 @@ int bb_popup_resize(int pw, int ph) {
     return bb_popup_show(pw, ph, S.popup_gap, S.popup_click_x, S.popup_click_y);
 }
 
-// progress 0..1000: 0 = fully tucked under the bar, 1000 = final position.
+// progress 0..1000: 0 = fully hidden beyond the bar-side edge, 1000 = final position.
+// The layer surface stays at its final size/position (otherwise niri shrinks it to the
+// usable area), and the rendered popup content slides inside it.
 void bb_popup_progress(int progress) {
-    if (!S.popup_layer || progress < 0) return;
+    if (progress < 0) progress = 0;
     if (progress > 1000) progress = 1000;
-    int travel = (S.cfg_pos == 0 || S.cfg_pos == 1) ? (S.popup_w + S.popup_gap)
-                                                     : (S.popup_h + S.popup_gap);
-    int off = (travel * (1000 - progress)) / 1000;
-    int mtop = S.popup_base_mt, mright = S.popup_base_mr;
-    int mbottom = S.popup_base_mb, mleft = S.popup_base_ml;
-    if (S.cfg_pos == 0) mright += off;
-    else if (S.cfg_pos == 1) mleft += off;
-    else if (S.cfg_pos == 2) mbottom += off;
-    else mtop += off;
-    zwlr_layer_surface_v1_set_margin(S.popup_layer, mtop, mright, mbottom, mleft);
+    int rem_x = ((S.popup_w + S.popup_gap) * (1000 - progress)) / 1000;
+    int rem_y = ((S.popup_h + S.popup_gap) * (1000 - progress)) / 1000;
+    S.popup_dx = 0;
+    S.popup_dy = 0;
+    if (S.cfg_pos == 0) S.popup_dx = -rem_x;
+    else if (S.cfg_pos == 1) S.popup_dx = rem_x;
+    else if (S.cfg_pos == 2) S.popup_dy = -rem_y;
+    else S.popup_dy = rem_y;
 }
 
 int bb_popup_visible(void) { return S.popup_visible; }
