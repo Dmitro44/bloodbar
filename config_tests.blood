@@ -121,6 +121,21 @@ scroll = true
     assert (cfg.mod_popups.lookup_str("clock") ?? true)
 }
 
+test "module scroll_step parses and defaults to 5" {
+    let cfg = parse_config("""
+[volume.sink]
+scroll = true
+scroll_step = 1
+
+[backlight]
+scroll = true
+scroll_step = 2
+""") ?? Config.default()
+    assert (cfg.mod_scroll_steps.lookup_str("volume.sink") ?? 0) == 1
+    assert (cfg.mod_scroll_steps.lookup_str("backlight") ?? 0) == 2
+    assert (cfg.mod_scroll_steps.lookup_str("clock") ?? 5) == 5
+}
+
 test "tray show_passive option parses" {
     let cfg = parse_config("[tray]\nshow_passive = true\n") ?? Config.default()
     assert cfg.tray_show_passive
