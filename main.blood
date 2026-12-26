@@ -58,7 +58,8 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                 let dt_ns = if raw_dt > 50_000_000 { 50_000_000 } else { raw_dt }
                 last_anim_tick = now
                 if drawer_anim {
-                    let step = (dt_ns * 1000) / 350_000_000
+                    let dms = if app.cfg.drawer_ms <= 0 { 1 } else { app.cfg.drawer_ms }
+                    let step = if app.cfg.drawer_ms <= 0 { 1000 } else { (dt_ns * 1000) / (dms.to_u64() * 1_000_000) }
                     if app.drawer_target > app.drawer_p {
                         let np = app.drawer_p + step
                         app.drawer_p = if np > app.drawer_target { app.drawer_target } else { np }
@@ -68,9 +69,21 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                     }
                 }
                 if popup_anim {
-                    let step = (dt_ns * 1000) / 200_000_000
-                    let np = app.popup_p + step
-                    app.popup_p = if np > app.popup_target { app.popup_target } else { np }
+                    let pms = if app.cfg.popup_ms <= 0 { 1 } else { app.cfg.popup_ms }
+                    let step = if app.cfg.popup_ms <= 0 { 1000 } else { (dt_ns * 1000) / (pms.to_u64() * 1_000_000) }
+                    if app.popup_target > app.popup_p {
+                        let np = app.popup_p + step
+                        app.popup_p = if np > app.popup_target { app.popup_target } else { np }
+                    } else {
+                        let dec = if app.popup_p > step { app.popup_p - step } else { 0 }
+                        app.popup_p = if dec < app.popup_target { app.popup_target } else { dec }
+                    }
+                }
+                if app.popup != 0 && app.popup_target == 0 && app.popup_p == 0 {
+                    Wayland.bb_popup_hide()
+                    app.popup = 0
+                    app.hover_popup = false
+                    app.popup_close_at = 0
                 }
                 next_frame_ns = now + 16_000_000
                 dirty = true
@@ -144,7 +157,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                             app.cfg_text = newtext
                             set_font(app.cfg.font)
                             if old_pos != app.cfg.pos || old_size != app.cfg.size || old_mt != app.cfg.mt || old_ml != app.cfg.ml || old_mr != app.cfg.mr || old_mb != app.cfg.mb || old_ex != app.cfg.exclusive || old_layer != app.cfg.layer || old_pw != app.cfg.popup_width {
-                                close_popup(mut app)
+                                close_popup_now(mut app)
                                 let ex2: i32 = if app.cfg.exclusive { 1 } else { 0 }
                                 let _ = Wayland.bb_reconfigure(app.cfg.pos, app.cfg.size, app.cfg.mt, app.cfg.ml, app.cfg.mr, app.cfg.mb, ex2, app.cfg.layer)
                             }

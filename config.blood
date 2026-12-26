@@ -24,6 +24,8 @@ pub struct Config {
     pub popup_border: u32
     pub popup_width: i32
     pub gap: i32
+    pub drawer_ms: i32
+    pub popup_ms: i32
     pub volume_click: str
     pub system_click: str
 
@@ -59,6 +61,8 @@ pub fn Config.default() -> Config {
         popup_border: 0xff585b70
         popup_width: 320
         gap: 6
+        drawer_ms: 350
+        popup_ms: 220
         volume_click: "pavucontrol"
         system_click: "alacritty -e btop"
         left
@@ -189,6 +193,8 @@ pub fn parse_config(text: str) -> Option<Config> {
         popup_border: parse_color(str_or(style, "popup_border", "#585b70"), base.popup_border)
         popup_width: int_or(style, "popup_width", base.popup_width)
         gap: int_or(style, "popup_gap", base.gap)
+        drawer_ms: int_or(style, "drawer_duration_ms", base.drawer_ms)
+        popup_ms: int_or(style, "popup_duration_ms", base.popup_ms)
         volume_click: str_or(actions, "volume_click", "pavucontrol")
         system_click: str_or(actions, "system_click", "alacritty -e btop")
         left: list_or(modules, "left", base.left)

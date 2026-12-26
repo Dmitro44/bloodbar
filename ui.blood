@@ -497,7 +497,7 @@ fn popup_height(app: App, kind: i32) -> i32 {
 }
 
 pub fn sync_popup_size(mut app: App) needs { Wayland } {
-    if app.popup == 0 { return }
+    if app.popup == 0 || app.popup_target == 0 { return }
     let nh = popup_height(app, app.popup)
     let nw = app.cfg.popup_width
     if nh != app.popup_h || nw != app.popup_w {
@@ -633,6 +633,20 @@ pub fn draw_popup(mut app: App) needs { Wayland } {
 }
 
 pub fn close_popup(mut app: App) needs { Wayland } {
+    if app.popup == 0 { return }
+    app.popup_close_at = 0
+    if app.cfg.popup_ms <= 0 || app.popup_target == 0 || app.popup_p == 0 {
+        Wayland.bb_popup_hide()
+        app.popup = 0
+        app.hover_popup = false
+        app.popup_p = 0
+        app.popup_target = 0
+    } else {
+        app.popup_target = 0
+    }
+}
+
+pub fn close_popup_now(mut app: App) needs { Wayland } {
     if app.popup != 0 {
         Wayland.bb_popup_hide()
         app.popup = 0
@@ -645,6 +659,12 @@ pub fn close_popup(mut app: App) needs { Wayland } {
 
 pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover: bool) needs { Wayland, std.sys.Process, std.sys.Env } {
     if app.popup == kind {
+        if app.popup_target == 0 {
+            app.popup_target = 1000
+            app.hover_popup = by_hover
+            app.popup_close_at = 0
+            return
+        }
         if by_hover {
             app.hover_popup = true
             return
@@ -655,6 +675,14 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
         }
         close_popup(mut app)
         return
+    }
+    if app.popup != 0 {
+        Wayland.bb_popup_hide()
+        app.popup = 0
+        app.popup_p = 0
+        app.popup_target = 0
+        app.popup_close_at = 0
+        app.hover_popup = false
     }
     if kind == 1 {
         refresh_audio(mut app)
@@ -766,6 +794,8 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Process, st
             if kp != 0 {
                 if app.popup == kp {
                     app.popup_close_at = 0
+                    app.popup_target = 1000
+                    app.hover_popup = true
                 } else {
                     let px = if kp == 1 { (app.sink_cx + app.src_cx) / 2 } else { e.x }
                     let py = if kp == 1 { (app.sink_cy + app.src_cy) / 2 } else { e.y }

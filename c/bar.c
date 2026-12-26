@@ -970,10 +970,14 @@ void bb_popup_progress(int progress) {
     int off = (SLIDE * (1000 - progress)) / 1000;
     int mtop = S.popup_base_mt, mright = S.popup_base_mr;
     int mbottom = S.popup_base_mb, mleft = S.popup_base_ml;
-    if (S.cfg_pos == 0) mleft += off;
-    else if (S.cfg_pos == 1) mright += off;
-    else if (S.cfg_pos == 2) mtop += off;
-    else mbottom += off;
+    if (S.cfg_pos == 0) mleft -= off;
+    else if (S.cfg_pos == 1) mright -= off;
+    else if (S.cfg_pos == 2) mtop -= off;
+    else mbottom -= off;
+    if (mleft < 0) mleft = 0;
+    if (mright < 0) mright = 0;
+    if (mtop < 0) mtop = 0;
+    if (mbottom < 0) mbottom = 0;
     zwlr_layer_surface_v1_set_margin(S.popup_layer, mtop, mright, mbottom, mleft);
 }
 

@@ -25,6 +25,8 @@ popup_foreground = "#ffffff"
 popup_border = "#585b70"
 popup_width = 320
 popup_gap = 6
+drawer_duration_ms = 350   # hover drawer (system-expander / tray-expander) slide duration
+popup_duration_ms = 220    # popup slide-out / slide-back duration
 
 [actions]
 # Left-click actions (run through /bin/sh -c; empty string disables the action).
