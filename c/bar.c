@@ -13,6 +13,8 @@
 #include <pulse/pulseaudio.h>
 #include <libudev.h>
 #include <sys/stat.h>
+#include <sys/inotify.h>
+#include <limits.h>
 #include <poll.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -123,6 +125,9 @@ struct bb_state {
     int popup_nhits;
 
     int niri_fd;
+    int cfg_watch_fd;
+    int cfg_wd;
+    char cfg_name[256];
     char niri_buf[4096];
     size_t niri_len;
     int audio_fd;
@@ -657,6 +662,8 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     mallopt(M_ARENA_MAX, 1);
     memset(&S, 0, sizeof(S));
     S.niri_fd = -1;
+    S.cfg_watch_fd = -1;
+    S.cfg_wd = -1;
     S.audio_fd = -1;
     S.audio_wr = -1;
     S.cfg_pos = pos; S.cfg_size = size;
@@ -703,14 +710,46 @@ int bb_reconfigure(int pos, int size, int mt, int ml, int mr, int mb, int exclus
     return 1;
 }
 
+int bb_watch_config(const char *path, size_t len) {
+    if (!path || len == 0 || len >= 1024) return 0;
+    char raw[1024];
+    memcpy(raw, path, len);
+    raw[len] = '\0';
+    char resolved[PATH_MAX];
+    const char *use = realpath(raw, resolved) ? resolved : raw;
+    char dirbuf[PATH_MAX];
+    snprintf(dirbuf, sizeof(dirbuf), "%s", use);
+    char *slash = strrchr(dirbuf, '/');
+    const char *dir;
+    const char *base;
+    if (!slash) {
+        dir = ".";
+        base = dirbuf;
+    } else {
+        base = slash + 1;
+        if (slash == dirbuf) dir = "/";
+        else { *slash = '\0'; dir = dirbuf; }
+    }
+    if (!*base) return 0;
+    int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (fd < 0) return 0;
+    int wd = inotify_add_watch(fd, dir, IN_CLOSE_WRITE | IN_MOVED_TO | IN_ATTRIB);
+    if (wd < 0) { close(fd); return 0; }
+    if (S.cfg_watch_fd >= 0) close(S.cfg_watch_fd);
+    S.cfg_watch_fd = fd;
+    S.cfg_wd = wd;
+    snprintf(S.cfg_name, sizeof(S.cfg_name), "%s", base);
+    return 1;
+}
+
 int bb_wait(int timeout_ms) {
     if (S.dpy == NULL) return 0;
     while (wl_display_prepare_read(S.dpy) != 0) {
         if (wl_display_dispatch_pending(S.dpy) < 0) return -1;
     }
     wl_display_flush(S.dpy);
-    struct pollfd pfds[6];
-    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1, idx_notif = -1;
+    struct pollfd pfds[8];
+    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1, idx_notif = -1, idx_cfg = -1;
     int nfds = 0;
     pfds[nfds].fd = wl_display_get_fd(S.dpy);
     pfds[nfds].events = POLLIN;
@@ -753,6 +792,13 @@ int bb_wait(int timeout_ms) {
         pfds[nfds].revents = 0;
         nfds++;
     }
+    if (S.cfg_watch_fd >= 0) {
+        idx_cfg = nfds;
+        pfds[nfds].fd = S.cfg_watch_fd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
+    }
     int pr = poll(pfds, (nfds_t)nfds, timeout_ms);
     if (pr > 0 && (pfds[0].revents & POLLIN)) {
         if (wl_display_read_events(S.dpy) < 0) { wl_display_cancel_read(S.dpy); return -1; }
@@ -781,6 +827,20 @@ int bb_wait(int timeout_ms) {
     }
     if (idx_notif >= 0 && (pfds[idx_notif].revents & (POLLIN | POLLERR | POLLHUP))) {
         bb_notif_dispatch();
+    }
+    if (idx_cfg >= 0 && (pfds[idx_cfg].revents & (POLLIN | POLLERR | POLLHUP))) {
+        char ibuf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+        int changed = 0;
+        for (;;) {
+            ssize_t n = read(S.cfg_watch_fd, ibuf, sizeof ibuf);
+            if (n <= 0) break;
+            for (char *p = ibuf; p < ibuf + n; ) {
+                struct inotify_event *ev = (struct inotify_event *)p;
+                if (ev->len == 0 || strcmp(ev->name, S.cfg_name) == 0) changed = 1;
+                p += sizeof(struct inotify_event) + ev->len;
+            }
+        }
+        if (changed) emit(17, 0, 0, 0, 0, 0);
     }
     if (bb_notif_take_changed()) emit(16, 0, 0, 0, 0, 0);
     flush_pointer_leave();

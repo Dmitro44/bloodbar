@@ -24,6 +24,51 @@ fn config_path() -> str needs { std.sys.Env, std.sys.Fs } {
     user_path
 }
 
+fn reload_config(mut app: App, path: str) -> bool needs { Wayland, std.sys.Fs, std.sys.Stdio } {
+    if read_text_opt(path) is .Some(newtext) {
+        if newtext != app.cfg_text {
+            match parse_config(newtext) {
+                .Some(nc) => {
+                    let old_pos = app.cfg.pos
+                    let old_size = app.cfg.size
+                    let old_mt = app.cfg.mt
+                    let old_ml = app.cfg.ml
+                    let old_mr = app.cfg.mr
+                    let old_mb = app.cfg.mb
+                    let old_ex = app.cfg.exclusive
+                    let old_layer = app.cfg.layer
+                    let old_pw = app.cfg.popup_width
+                    let old_wloc = app.cfg.weather_location.clone()
+                    let old_wint = app.cfg.weather_interval
+                    app.cfg = nc
+                    if old_wloc != app.cfg.weather_location {
+                        weather_reset(mut app)
+                    } else if old_wint != app.cfg.weather_interval {
+                        app.weather_next_at = 0
+                    }
+                    app.cfg_text = newtext
+                    set_font(app.cfg.font)
+                    set_popup_font(app.cfg.popup_font)
+                    set_tray_show_passive(app.cfg.tray_show_passive)
+                    if old_pos != app.cfg.pos || old_size != app.cfg.size || old_mt != app.cfg.mt || old_ml != app.cfg.ml || old_mr != app.cfg.mr || old_mb != app.cfg.mb || old_ex != app.cfg.exclusive || old_layer != app.cfg.layer || old_pw != app.cfg.popup_width {
+                        close_popup_now(mut app)
+                        let ex2: i32 = if app.cfg.exclusive { 1 } else { 0 }
+                        let _ = Wayland.bb_reconfigure(app.cfg.pos, app.cfg.size, app.cfg.mt, app.cfg.ml, app.cfg.mr, app.cfg.mb, ex2, app.cfg.layer)
+                    }
+                    if app.popup != 0 { sync_popup_size(mut app) }
+                    std.sys.Stdio.eprintln("bloodbar: config reloaded")
+                    return true
+                }
+                .None => {
+                    app.cfg_text = newtext
+                    std.sys.Stdio.eprintln("bloodbar: config parse failed; keeping previous config")
+                }
+            }
+        }
+    }
+    false
+}
+
 fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let path = config_path()
     let text0 = match read_text_opt(path) { .Some(t) => t, .None => "" }
@@ -40,6 +85,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
     let app = App.new(cfg0, text0)
     draw_bar(mut app)
     refresh_all_on_start(mut app)
+    let cfg_watch = watch_config(path)
 
     let t0 = std.sys.Clock.now()
     let last_anim_tick = t0
@@ -154,49 +200,9 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                 dirty = true
             }
         }
-        if now - last_cfg >= 200_000_000 {
+        if !cfg_watch && now - last_cfg >= 1_000_000_000 {
             last_cfg = now
-            if read_text_opt(path) is .Some(newtext) {
-                if newtext != app.cfg_text {
-                    match parse_config(newtext) {
-                        .Some(nc) => {
-                            let old_pos = app.cfg.pos
-                            let old_size = app.cfg.size
-                            let old_mt = app.cfg.mt
-                            let old_ml = app.cfg.ml
-                            let old_mr = app.cfg.mr
-                            let old_mb = app.cfg.mb
-                            let old_ex = app.cfg.exclusive
-                            let old_layer = app.cfg.layer
-                            let old_pw = app.cfg.popup_width
-                            let old_wloc = app.cfg.weather_location
-                            let old_wint = app.cfg.weather_interval
-                            app.cfg = nc
-                            if old_wloc != app.cfg.weather_location {
-                                weather_reset(mut app)
-                            } else if old_wint != app.cfg.weather_interval {
-                                app.weather_next_at = 0
-                            }
-                            app.cfg_text = newtext
-                            set_font(app.cfg.font)
-                            set_popup_font(app.cfg.popup_font)
-                            set_tray_show_passive(app.cfg.tray_show_passive)
-                            if old_pos != app.cfg.pos || old_size != app.cfg.size || old_mt != app.cfg.mt || old_ml != app.cfg.ml || old_mr != app.cfg.mr || old_mb != app.cfg.mb || old_ex != app.cfg.exclusive || old_layer != app.cfg.layer || old_pw != app.cfg.popup_width {
-                                close_popup_now(mut app)
-                                let ex2: i32 = if app.cfg.exclusive { 1 } else { 0 }
-                                let _ = Wayland.bb_reconfigure(app.cfg.pos, app.cfg.size, app.cfg.mt, app.cfg.ml, app.cfg.mr, app.cfg.mb, ex2, app.cfg.layer)
-                            }
-                            if app.popup != 0 { sync_popup_size(mut app) }
-                            std.sys.Stdio.eprintln("bloodbar: config reloaded")
-                            dirty = true
-                        }
-                        .None => {
-                            app.cfg_text = newtext
-                            std.sys.Stdio.eprintln("bloodbar: config parse failed; keeping previous config")
-                        }
-                    }
-                }
-            }
+            if reload_config(mut app, path) { dirty = true }
         }
 
         if dirty {
@@ -240,6 +246,8 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                 dirty = true
             } else if e.kind == 10 {
                 dirty = true
+            } else if e.kind == 17 {
+                if reload_config(mut app, path) { dirty = true }
             } else {
                 handle_event(mut app, e)
                 dirty = true

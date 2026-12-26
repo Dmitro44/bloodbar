@@ -20,6 +20,7 @@ pub extern service Wayland {
     fn bb_start(pos: i32, size: i32, mt: i32, ml: i32, mr: i32, mb: i32, exclusive: i32, layer: i32) -> i32 = "bb_start";
     fn bb_reconfigure(pos: i32, size: i32, mt: i32, ml: i32, mr: i32, mb: i32, exclusive: i32, layer: i32) -> i32 = "bb_reconfigure";
     fn bb_wait(timeout_ms: i32) -> i32 = "bb_wait";
+    fn bb_watch_config(path: [u8]) -> i32 = "bb_watch_config";
     fn bb_next_event(mut e: Event) -> i32 = "bb_next_event";
     fn bb_bar_width() -> i32 = "bb_bar_width";
     fn bb_bar_height() -> i32 = "bb_bar_height";
@@ -64,6 +65,10 @@ pub extern service Wayland {
     fn bb_notif_body(i: i32, mut out: [u8]) -> i32 = "bb_notif_body";
     fn bb_notif_clear_all() = "bb_notif_clear_all";
     fn bb_notif_dismiss(id: i64) = "bb_notif_dismiss";
+}
+
+pub fn watch_config(path: str) -> bool needs { Wayland } {
+    Wayland.bb_watch_config(path) != 0
 }
 
 pub fn set_font(font: str) needs { Wayland } {
