@@ -831,6 +831,8 @@ int bb_notif_icon(int i, int x, int y, int size, void *cr_ptr) {
     if (iw <= 0 || ih <= 0) return 0;
     cairo_t *cr = (cairo_t *)cr_ptr;
     cairo_save(cr);
+    cairo_rectangle(cr, x, y, size, size);
+    cairo_clip(cr);
     cairo_translate(cr, x, y);
     cairo_scale(cr, (double)size / (double)iw, (double)size / (double)ih);
     cairo_pattern_t *pat = cairo_pattern_create_for_surface(s);
