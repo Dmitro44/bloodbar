@@ -22,6 +22,7 @@ pub extern service Wayland {
     fn bb_wait(timeout_ms: i32) -> i32 = "bb_wait";
     fn bb_watch_config(path: [u8]) -> i32 = "bb_watch_config";
     fn bb_frame_ns() -> i32 = "bb_frame_ns";
+    fn bb_frame_ready() -> i32 = "bb_frame_ready";
     fn bb_next_event(mut e: Event) -> i32 = "bb_next_event";
     fn bb_bar_width() -> i32 = "bb_bar_width";
     fn bb_bar_height() -> i32 = "bb_bar_height";
@@ -34,12 +35,14 @@ pub extern service Wayland {
     fn bb_rect(x: i32, y: i32, w: i32, h: i32, color: u32) = "bb_rect";
     fn bb_text(x: i32, y: i32, w: i32, h: i32, text: [u8], size: i32, color: u32, align: i32, bold: i32) = "bb_text";
     fn bb_text_icon(x: i32, y: i32, w: i32, h: i32, text: [u8], size: i32, color: u32, align: i32) = "bb_text_icon";
+    fn bb_text_wrap(x: i32, y: i32, w: i32, h: i32, text: [u8], size: i32, color: u32, bold: i32) = "bb_text_wrap";
     fn bb_hit(x: i32, y: i32, w: i32, h: i32, id: i32) = "bb_hit";
     fn bb_clip(x: i32, y: i32, w: i32, h: i32) = "bb_clip";
     fn bb_unclip() = "bb_unclip";
     fn bb_end() = "bb_end";
     fn bb_measure(size: i32, bold: i32, text: [u8], mut out: Dims) = "bb_measure";
     fn bb_measure_popup(size: i32, bold: i32, text: [u8], mut out: Dims) = "bb_measure_popup";
+    fn bb_measure_popup_wrap(size: i32, bold: i32, text: [u8], width: i32, mut out: Dims) = "bb_measure_popup_wrap";
     fn bb_popup_show(pw: i32, ph: i32, gap: i32, click_x: i32, click_y: i32) -> i32 = "bb_popup_show";
     fn bb_popup_hide() = "bb_popup_hide";
     fn bb_popup_progress(progress: i32) = "bb_popup_progress";
@@ -75,6 +78,10 @@ pub fn frame_ns() -> u64 needs { Wayland } {
     if v > 0 { v.to_u64() } else { 6_944_444u64 }
 }
 
+pub fn frame_ready() -> bool needs { Wayland } {
+    Wayland.bb_frame_ready() != 0
+}
+
 pub fn watch_config(path: str) -> bool needs { Wayland } {
     Wayland.bb_watch_config(path) != 0
 }
@@ -101,6 +108,13 @@ pub fn measure_popup(size: i32, bold: bool, text: str) -> (i32, i32) needs { Way
     (d.w, d.h)
 }
 
+pub fn measure_popup_wrap(size: i32, bold: bool, text: str, width: i32) -> (i32, i32) needs { Wayland } {
+    let d = Dims { w: 0, h: 0 }
+    let b: i32 = if bold { 1 } else { 0 }
+    Wayland.bb_measure_popup_wrap(size, b, text, width, mut d)
+    (d.w, d.h)
+}
+
 pub fn draw_text(x: i32, y: i32, w: i32, h: i32, text: str, size: i32, color: u32, align: i32, bold: bool) needs { Wayland } {
     let b: i32 = if bold { 1 } else { 0 }
     Wayland.bb_text(x, y, w, h, text, size, color, align, b)
@@ -108,6 +122,11 @@ pub fn draw_text(x: i32, y: i32, w: i32, h: i32, text: str, size: i32, color: u3
 
 pub fn draw_icon(x: i32, y: i32, w: i32, h: i32, text: str, size: i32, color: u32, align: i32) needs { Wayland } {
     Wayland.bb_text_icon(x, y, w, h, text, size, color, align)
+}
+
+pub fn draw_text_wrap(x: i32, y: i32, w: i32, h: i32, text: str, size: i32, color: u32, bold: bool) needs { Wayland } {
+    let b: i32 = if bold { 1 } else { 0 }
+    Wayland.bb_text_wrap(x, y, w, h, text, size, color, b)
 }
 
 pub fn draw_rect(x: i32, y: i32, w: i32, h: i32, color: u32) needs { Wayland } {

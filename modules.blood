@@ -62,6 +62,10 @@ pub struct App {
     pub popup_hover_id: i32
     pub popup_scroll_acc: i32
     pub notif_scroll: i32
+    pub notif_scroll_frac: i32
+    pub notif_heights: Vec<i32>
+    pub notif_content_h: i32
+    pub notif_heights_pw: i32
     pub wifi_scroll: i32
     pub hover_id: i32
     pub pclick_x: i32
@@ -175,6 +179,10 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         popup_hover_id: 0
         popup_scroll_acc: 0
         notif_scroll: 0
+        notif_scroll_frac: 0
+        notif_heights: Vec.new()
+        notif_content_h: 0
+        notif_heights_pw: -1
         wifi_scroll: 0
         hover_id: 0
         pclick_x: 0
@@ -644,7 +652,7 @@ pub fn refresh_wifi(mut app: App) needs { std.sys.Process, std.sys.Env } {
     if app.wifi_scroll > max_scroll { app.wifi_scroll = max_scroll }
 }
 
-pub fn refresh_notifs(mut app: App) needs { Wayland } {
+pub fn refresh_notifs(mut app: App) -> bool needs { Wayland } {
     notif_refresh()
     let out: Vec<NotifInfo> = []
     let n = notif_count()
@@ -656,11 +664,22 @@ pub fn refresh_notifs(mut app: App) needs { Wayland } {
             body: notif_body(i)
         })
     }
+    if out.len() == app.notifs.len() {
+        let same = true
+        for i in 0..out.len() {
+            let a = out[i]
+            let b = app.notifs[i]
+            if a.id != b.id || a.app != b.app || a.summary != b.summary || a.body != b.body {
+                same = false
+            }
+        }
+        if same { return false }
+    }
     app.notifs = out
-    let total = app.notifs.len().to_i32()
-    let rows = popup_rows_for(app.cfg, "notifications", 6)
-    let max_scroll = if total > rows { total - rows } else { 0 }
-    if app.notif_scroll > max_scroll { app.notif_scroll = max_scroll }
+    app.notif_heights = Vec.new()
+    app.notif_heights_pw = -1
+    app.notif_content_h = 0
+    true
 }
 
 priv fn weather_quote(s: str) -> str {

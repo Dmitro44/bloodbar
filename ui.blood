@@ -802,8 +802,7 @@ fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
         return 72 + rows * 32 + 8
     }
     if kind == 3 {
-        let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
-        return 50 + rows * 64 + 44
+        return 50 + notif_viewport_h(app) + 44
     }
     if kind == 5 { return 112 }
     if kind == 6 { return 84 + cal_weeks(app.cal_y, app.cal_m) * 34 }
@@ -1028,14 +1027,62 @@ fn draw_popup_network(app: App, pw: i32, ph: i32) needs { Wayland } {
     }
 }
 
-fn notif_start(app: App) -> i32 {
-    let total = app.notifs.len().to_i32()
-    let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
-    let max_scroll = if total > rows { total - rows } else { 0 }
-    if app.notif_scroll < 0 { 0 } else if app.notif_scroll > max_scroll { max_scroll } else { app.notif_scroll }
+fn notif_app_name(nt: NotifInfo) -> str {
+    if nt.app.is_empty() { "Notification" } else { nt.app.clone() }
 }
 
-fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
+fn notif_wrap_h(size: i32, bold: bool, text: str, width: i32) -> i32 needs { Wayland } {
+    if text.is_empty() { return 0 }
+    let (_, h) = measure_popup_wrap(size, bold, text, width)
+    h
+}
+
+fn notif_row_height(app: App, pw: i32, idx: u64) -> i32 needs { Wayland } {
+    let nt = app.notifs[idx]
+    let app_name = notif_app_name(nt)
+    let (_, ah) = measure_popup(10, false, app_name)
+    let tw = pw - 100
+    let th = notif_wrap_h(13, true, nt.summary, tw)
+    let bh = notif_wrap_h(12, false, nt.body, pw - 68)
+    let mut_h: i32 = 6 + ah + 2 + th + 8
+    if bh > 0 { mut_h += bh + 2 }
+    if mut_h < 64 { 64 } else { mut_h }
+}
+
+fn notif_ensure_heights(mut app: App, pw: i32) needs { Wayland } {
+    if app.notif_heights_pw == pw && app.notif_heights.len() == app.notifs.len() {
+        return
+    }
+    let hs = Vec.new()
+    let total: i32 = 0
+    for i in 0..app.notifs.len() {
+        let h = notif_row_height(app, pw, i)
+        hs.push(h)
+        total += h
+    }
+    app.notif_heights = hs
+    app.notif_content_h = total
+    app.notif_heights_pw = pw
+}
+
+fn notif_content_h(mut app: App, pw: i32) -> i32 needs { Wayland } {
+    notif_ensure_heights(mut app, pw)
+    app.notif_content_h
+}
+
+fn notif_viewport_h(app: App) -> i32 {
+    let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
+    rows * 64
+}
+
+fn notif_max_scroll(mut app: App, pw: i32) -> i32 needs { Wayland } {
+    let total = notif_content_h(mut app, pw)
+    let vp = notif_viewport_h(app)
+    let m = total - vp
+    if m < 0 { 0 } else { m }
+}
+
+fn draw_popup_notifications(mut app: App, pw: i32, ph: i32) needs { Wayland } {
     let cfg = app.cfg
     draw_popup_header(app, "Notifications", pw)
     let y = 50
@@ -1043,41 +1090,60 @@ fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
     if total == 0 {
         draw_text(16, 62, pw - 32, 30, "No notifications", 13, cfg.muted, 0, false)
     } else {
-        let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
-        let start = notif_start(app)
-        let avail = total - start
-        let count: i32 = if avail > rows { rows } else { avail }
-        let su = start.to_u64()
-        for i in 0..count.to_u64() {
-            let nt = app.notifs[su + i]
-            let ii = i.to_i32()
-            let ry = y + ii * 64
-            let ix = 16
-            let iy = ry + 17
-            if !notif_draw_icon(su.to_i32() + ii, ix, iy, 28) {
-                draw_icon(ix, iy, 28, 28, "󰭹", 18, cfg.muted, 1)
+        notif_ensure_heights(mut app, pw)
+        let content_h = app.notif_content_h
+        let vp = notif_viewport_h(app)
+        let max_scroll = if content_h > vp { content_h - vp } else { 0 }
+        let scroll_raw = app.notif_scroll
+        let scroll = if scroll_raw < 0 { 0 } else if scroll_raw > max_scroll { max_scroll } else { scroll_raw }
+        clip_begin(0, y, pw, vp)
+        let cy: i32 = 0
+        for i in 0..app.notifs.len() {
+            let rh = app.notif_heights[i]
+            let ry = y + cy - scroll
+            if ry + rh > y && ry < y + vp {
+                let nt = app.notifs[i]
+                let app_name = notif_app_name(nt)
+                let tx = 52
+                let tw = pw - tx - 48
+                let bw = pw - tx - 16
+                let (_, ah) = measure_popup(10, false, app_name)
+                let top = ry + 6
+                let ix = 16
+                let iy = ry + 8
+                if !notif_draw_icon(i.to_i32(), ix, iy, 28) {
+                    draw_icon(ix, iy, 28, 28, "󰭹", 18, cfg.muted, 1)
+                }
+                draw_text(tx, top, tw, ah, app_name, 10, cfg.muted, 0, false)
+                let title_y = top + ah + 2
+                let th = notif_wrap_h(13, true, nt.summary, tw)
+                if th > 0 {
+                    draw_text_wrap(tx, title_y, tw, th, nt.summary, 13, popup_fg_of(app), true)
+                }
+                let body_y = title_y + th + 2
+                let bh = notif_wrap_h(12, false, nt.body, bw)
+                if bh > 0 {
+                    draw_text_wrap(tx, body_y, bw, bh, nt.body, 12, cfg.muted, false)
+                }
+                let bx = pw - 36
+                let by = ry + 8
+                if by + 24 > y && by < y + vp {
+                    hover_bg(app, 300 + i.to_i32(), bx, by, 24, 24)
+                    let xcol = if app.popup_hover_id == 300 + i.to_i32() { popup_fg_of(app) } else { cfg.muted }
+                    draw_text(bx, by, 24, 24, "×", 20, xcol, 1, false)
+                    hit(bx, by, 24, 24, 300 + i.to_i32())
+                }
+                draw_rect(16, ry + rh - 1, pw - 32, 1, hairline(cfg))
             }
-            let app_name = if nt.app.is_empty() { "Notification" } else { nt.app.clone() }
-            let tx = 52
-            let tw = pw - tx - 48
-            draw_text(tx, ry + 4, tw, 14, app_name, 10, cfg.muted, 0, false)
-            draw_text(tx, ry + 18, tw, 20, nt.summary, 13, popup_fg_of(app), 0, true)
-            draw_text(tx, ry + 39, pw - tx - 16, 17, nt.body, 12, cfg.muted, 0, false)
-            let bx = pw - 36
-            let by = ry + 8
-            hover_bg(app, 300 + ii, bx, by, 24, 24)
-            let xcol = if app.popup_hover_id == 300 + ii { popup_fg_of(app) } else { cfg.muted }
-            draw_text(bx, by, 24, 24, "×", 20, xcol, 1, false)
-            draw_rect(16, ry + 63, pw - 32, 1, hairline(cfg))
-            hit(bx, by, 24, 24, 300 + ii)
+            cy += rh
         }
-        if total > rows {
+        clip_end()
+        if max_scroll > 0 {
             let track_y = 52
-            let track_h = rows * 64 - 4
-            let max_scroll = total - rows
-            let thumb_h: i32 = (track_h * rows) / total
+            let track_h = vp - 4
+            let thumb_h: i32 = (track_h * vp) / content_h
             let th: i32 = if thumb_h < 14 { 14 } else { thumb_h }
-            let thumb_y = track_y + ((track_h - th) * start) / max_scroll
+            let thumb_y = track_y + ((track_h - th) * scroll) / max_scroll
             draw_rect(pw - 6, track_y, 2, track_h, hairline(cfg))
             draw_rect(pw - 6, thumb_y, 2, th, cfg.muted)
         }
@@ -1327,7 +1393,7 @@ pub fn draw_popup(mut app: App) needs { Wayland } {
     } else if app.popup == 2 {
         draw_popup_network(app, pw, ph)
     } else if app.popup == 3 {
-        draw_popup_notifications(app, pw, ph)
+        draw_popup_notifications(mut app, pw, ph)
     } else if app.popup == 4 {
         draw_popup_menu(app, pw, ph)
     } else if app.popup == 5 {
@@ -1405,8 +1471,9 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
         refresh_wifi(mut app)
         spawn("nmcli device wifi rescan >/dev/null 2>&1")
     } else if kind == 3 {
-        refresh_notifs(mut app)
+        let _ = refresh_notifs(mut app)
         app.notif_scroll = 0
+        app.notif_scroll_frac = 0
     } else if kind == 6 {
         app.cal_y = app.clock_yi
         app.cal_m = app.clock_moi
@@ -1520,7 +1587,7 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
         return
     }
     if kind == 16 {
-        refresh_notifs(mut app)
+        let _ = refresh_notifs(mut app)
         if app.popup == 3 { sync_popup_size(mut app) }
         return
     }
@@ -1767,25 +1834,27 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 let step = popup_scroll_step_for(app.cfg, app.popup_owner)
                 if step <= 0 {
                     app.popup_scroll_acc = 0
+                    app.notif_scroll_frac = 0
                     return
                 }
-                let (rem, notches) = popup_scroll_acc_step(app.popup_scroll_acc, e.value, 150)
-                app.popup_scroll_acc = rem
-                if notches != 0 {
-                    let delta = notches * step
-                    if app.popup == 2 {
+                if app.popup == 2 {
+                    let (rem, notches) = popup_scroll_acc_step(app.popup_scroll_acc, e.value, 150)
+                    app.popup_scroll_acc = rem
+                    if notches != 0 {
+                        let delta = notches * step
                         let total = app.wifi.len().to_i32()
                         let rows = popup_rows_for(app.cfg, app.popup_owner, 9)
                         let max_scroll = if total > rows { total - rows } else { 0 }
                         let n = app.wifi_scroll + delta
                         app.wifi_scroll = if n < 0 { 0 } else if n > max_scroll { max_scroll } else { n }
-                    } else {
-                        let total = app.notifs.len().to_i32()
-                        let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
-                        let max_scroll = if total > rows { total - rows } else { 0 }
-                        let n = app.notif_scroll + delta
-                        app.notif_scroll = if n < 0 { 0 } else if n > max_scroll { max_scroll } else { n }
                     }
+                } else {
+                    let total = app.notif_scroll_frac + e.value * step * 64
+                    let px = total / 150
+                    app.notif_scroll_frac = total - px * 150
+                    let max_scroll = notif_max_scroll(mut app, app.popup_w)
+                    let n = app.notif_scroll + px
+                    app.notif_scroll = if n < 0 { 0 } else if n > max_scroll { max_scroll } else { n }
                 }
             }
             return
@@ -1858,13 +1927,14 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 notif_clear_all()
                 app.notifs = Vec.new()
                 app.notif_scroll = 0
+                app.notif_scroll_frac = 0
                 sync_popup_size(mut app)
-            } else if id >= 300 && id < 306 {
-                let idx = notif_start(app) + (id - 300)
-                if idx >= 0 && idx.to_u64() < app.notifs.len() {
-                    let nid = app.notifs[idx.to_u64()].id
+            } else if id >= 300 && id < 300 + app.notifs.len().to_i32() {
+                let idx = (id - 300).to_u64()
+                if idx < app.notifs.len() {
+                    let nid = app.notifs[idx].id
                     notif_dismiss(nid)
-                    refresh_notifs(mut app)
+                    let _ = refresh_notifs(mut app)
                     sync_popup_size(mut app)
                 }
             }

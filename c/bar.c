@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <malloc.h>
+#include <time.h>
 #include <dbus/dbus.h>
 
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -66,7 +67,12 @@ struct shm_buf {
     struct wl_buffer *buf;
     void *data;
     size_t size;
+    int width, height;
+    int busy;
 };
+
+#define MAX_SHM_BUFS 12
+static struct shm_buf *g_shm_bufs[MAX_SHM_BUFS];
 
 struct bb_state {
     struct wl_display *dpy;
@@ -89,6 +95,7 @@ struct bb_state {
 
     struct wl_surface *bar_surf;
     struct zwlr_layer_surface_v1 *bar_layer;
+    struct wl_callback *bar_frame;
     int bar_w, bar_h;
     int bar_configured;
 
@@ -126,6 +133,7 @@ struct bb_state {
     struct hit popup_hits[MAX_HITS];
     int popup_nhits;
 
+    long long last_scroll_ms;
     int niri_fd;
     int cfg_watch_fd;
     int cfg_wd;
@@ -147,6 +155,12 @@ struct bb_state {
 };
 
 static struct bb_state S;
+
+static long long mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 
 int bb_notif_init(void);
 int bb_notif_icon(int i, int x, int y, int size, void *cr);
@@ -202,6 +216,8 @@ static void media_dispatch(void) {
 int bb_tray_init(void);
 int bb_tray_fd(void);
 void bb_tray_dispatch(void);
+int bb_tray_refresh_pending(void);
+void bb_tray_pump_pending(void);
 int bb_tray_take_changed(void);
 int bb_tray_count(void);
 int bb_tray_icon(int idx, int x, int y, int size, void *cr);
@@ -231,11 +247,63 @@ static void emit(int kind, int surface, int id, int x, int y, int value) {
 static void shm_release(void *data, struct wl_buffer *buf) {
     struct shm_buf *b = data;
     (void)buf;
-    if (b->data && b->data != MAP_FAILED) munmap(b->data, b->size);
-    if (b->buf) wl_buffer_destroy(b->buf);
-    free(b);
+    if (b) b->busy = 0;
 }
 static const struct wl_buffer_listener shm_listener = { .release = shm_release };
+
+static void shm_destroy(struct shm_buf *b) {
+    if (!b) return;
+    if (b->buf) wl_buffer_destroy(b->buf);
+    if (b->data && b->data != MAP_FAILED) munmap(b->data, b->size);
+    free(b);
+}
+
+static struct shm_buf *shm_acquire(int w, int h) {
+    for (int i = 0; i < MAX_SHM_BUFS; i++) {
+        struct shm_buf *b = g_shm_bufs[i];
+        if (b && !b->busy && b->width == w && b->height == h) {
+            b->busy = 1;
+            return b;
+        }
+    }
+    int slot = -1;
+    for (int i = 0; i < MAX_SHM_BUFS; i++) {
+        if (!g_shm_bufs[i]) { slot = i; break; }
+    }
+    if (slot < 0) {
+        for (int i = 0; i < MAX_SHM_BUFS; i++) {
+            if (!g_shm_bufs[i]->busy) {
+                shm_destroy(g_shm_bufs[i]);
+                g_shm_bufs[i] = NULL;
+                slot = i;
+                break;
+            }
+        }
+    }
+    if (slot < 0) return NULL;
+    size_t stride = (size_t)w * 4;
+    size_t size = stride * (size_t)h;
+    int fd = memfd_create("bloodbar-shm", MFD_CLOEXEC);
+    if (fd < 0) return NULL;
+    if (ftruncate(fd, (off_t)size) < 0) { close(fd); return NULL; }
+    void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (data == MAP_FAILED) { close(fd); return NULL; }
+    struct wl_shm_pool *pool = wl_shm_create_pool(S.shm, fd, (int32_t)size);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, w, h, (int32_t)stride, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    close(fd);
+    struct shm_buf *b = calloc(1, sizeof(*b));
+    if (!b) { munmap(data, size); wl_buffer_destroy(buffer); return NULL; }
+    b->buf = buffer;
+    b->data = data;
+    b->size = size;
+    b->width = w;
+    b->height = h;
+    b->busy = 1;
+    wl_buffer_add_listener(buffer, &shm_listener, b);
+    g_shm_bufs[slot] = b;
+    return b;
+}
 
 static void output_geometry(void *data, struct wl_output *o, int32_t x, int32_t y,
                             int32_t pw, int32_t ph, int32_t subpixel,
@@ -303,6 +371,7 @@ static void bar_configure(void *data, struct zwlr_layer_surface_v1 *layer,
 }
 static void bar_closed(void *data, struct zwlr_layer_surface_v1 *layer) {
     (void)data;
+    if (S.bar_frame) { wl_callback_destroy(S.bar_frame); S.bar_frame = NULL; }
     zwlr_layer_surface_v1_destroy(layer);
     S.bar_layer = NULL;
     if (S.bar_surf) { wl_surface_destroy(S.bar_surf); S.bar_surf = NULL; }
@@ -459,6 +528,7 @@ static void pointer_axis(void *data, struct wl_pointer *p, uint32_t time,
         int n = surf_id == 0 ? S.bar_nhits : S.popup_nhits;
         struct hit *h = find_hit(hits, n, S.ptr_x, S.ptr_y);
         emit(4, surf_id, h ? h->id : 0, (int)S.ptr_x, (int)S.ptr_y, v);
+        S.last_scroll_ms = mono_ms();
     }
 }
 static const struct wl_pointer_listener pointer_listener = {
@@ -512,6 +582,7 @@ static const struct wl_registry_listener reg_listener = {
 };
 
 static void destroy_bar(void) {
+    if (S.bar_frame) { wl_callback_destroy(S.bar_frame); S.bar_frame = NULL; }
     if (S.bar_layer) { zwlr_layer_surface_v1_destroy(S.bar_layer); S.bar_layer = NULL; }
     if (S.bar_surf) { wl_surface_destroy(S.bar_surf); S.bar_surf = NULL; }
     S.bar_configured = 0;
@@ -918,6 +989,9 @@ int bb_wait(int timeout_ms) {
     }
     if (bb_notif_take_changed()) emit(16, 0, 0, 0, 0, 0);
     flush_pointer_leave();
+    if (bb_tray_refresh_pending() && mono_ms() - S.last_scroll_ms >= 250) {
+        bb_tray_pump_pending();
+    }
     if (bb_tray_take_changed()) emit(10, 0, 0, 0, 0, 0);
     return pr;
 }
@@ -948,10 +1022,12 @@ void bb_set_font(const char *family, size_t len) {
     S.font[n] = '\0';
 }
 
+static void clear_wrap_cache(void);
 void bb_set_popup_font(const char *family, size_t len) {
     size_t n = len < sizeof(S.popup_font) - 1 ? len : sizeof(S.popup_font) - 1;
     memcpy(S.popup_font, family, n);
     S.popup_font[n] = '\0';
+    clear_wrap_cache();
 }
 
 static int popup_surface_w(void) {
@@ -966,28 +1042,16 @@ static int start_frame(int which, uint32_t bg) {
     int h = (which == 1) ? popup_surface_h() : S.bar_h;
     if (w <= 0 || h <= 0) return 0;
     size_t stride = (size_t)w * 4;
-    size_t size = stride * (size_t)h;
-    int fd = memfd_create("bloodbar-shm", MFD_CLOEXEC);
-    if (fd < 0) return 0;
-    if (ftruncate(fd, (off_t)size) < 0) { close(fd); return 0; }
-    void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (data == MAP_FAILED) { close(fd); return 0; }
-    struct wl_shm_pool *pool = wl_shm_create_pool(S.shm, fd, (int32_t)size);
-    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, w, h, (int32_t)stride, WL_SHM_FORMAT_ARGB8888);
-    wl_shm_pool_destroy(pool);
-    close(fd);
-    struct shm_buf *sb = calloc(1, sizeof(*sb));
-    if (!sb) { munmap(data, size); wl_buffer_destroy(buffer); return 0; }
-    sb->buf = buffer; sb->data = data; sb->size = size;
-    wl_buffer_add_listener(buffer, &shm_listener, sb);
+    struct shm_buf *sb = shm_acquire(w, h);
+    if (!sb) return 0;
 
-    S.csurf = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32, w, h, (int)stride);
+    S.csurf = cairo_image_surface_create_for_data(sb->data, CAIRO_FORMAT_ARGB32, w, h, (int)stride);
     S.cr = cairo_create(S.csurf);
     S.playout = pango_cairo_create_layout(S.cr);
     S.pfd = pango_font_description_new();
     S.drawing = which;
     S.draw_w = w; S.draw_h = h;
-    S.shm_data = data; S.shm_size = size;
+    S.shm_data = sb->data; S.shm_size = sb->size;
     S.frame_nhits = 0;
     cairo_set_operator(S.cr, CAIRO_OPERATOR_SOURCE);
     if (which == 1) {
@@ -1071,11 +1135,45 @@ void bb_text_icon(int x, int y, int w, int h, const char *text, size_t len,
     bb_text_font(S.font, x, y, w, h, text, len, size, color, align, 0);
 }
 
+void bb_text_wrap(int x, int y, int w, int h, const char *text, size_t len,
+                  int size, uint32_t color, int bold) {
+    (void)h;
+    if (!S.cr || !text || len == 0) return;
+    if (len == 1 && text[0] == ' ') return;
+    cairo_set_source_rgba(S.cr, ((color >> 16) & 0xff) / 255.0, ((color >> 8) & 0xff) / 255.0,
+                          (color & 0xff) / 255.0, ((color >> 24) & 0xff) / 255.0);
+    PangoLayout *layout = S.playout;
+    PangoFontDescription *fd = S.pfd;
+    pango_font_description_set_family(fd, S.popup_font);
+    pango_font_description_set_absolute_size(fd, (double)size * PANGO_SCALE);
+    pango_font_description_set_weight(fd, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    pango_layout_set_font_description(layout, fd);
+    pango_layout_set_text(layout, text, (int)len);
+    pango_layout_set_single_paragraph_mode(layout, FALSE);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
+    pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    pango_layout_set_width(layout, w * PANGO_SCALE);
+    pango_layout_set_alignment(layout, PANGO_ALIGN_LEFT);
+    cairo_move_to(S.cr, x, y);
+    pango_cairo_show_layout(S.cr, layout);
+}
+
 void bb_hit(int x, int y, int w, int h, int id) {
     if (S.cr && S.frame_nhits < MAX_HITS) {
         if (S.drawing == 1) { x += S.popup_dx; y += S.popup_dy; }
         S.frame_hits[S.frame_nhits++] = (struct hit){ x, y, w, h, id };
     }
+}
+
+static void bar_frame_done(void *data, struct wl_callback *cb, uint32_t time) {
+    (void)data; (void)time;
+    if (S.bar_frame == cb) S.bar_frame = NULL;
+    wl_callback_destroy(cb);
+}
+static const struct wl_callback_listener bar_frame_listener = { .done = bar_frame_done };
+
+int bb_frame_ready(void) {
+    return S.bar_frame == NULL;
 }
 
 void bb_end(void) {
@@ -1099,9 +1197,6 @@ void bb_end(void) {
             memcpy(S.bar_hits, S.frame_hits, sizeof(struct hit) * (size_t)S.frame_nhits);
             S.bar_nhits = S.frame_nhits;
         }
-        if (which == 1 && S.popup_layer && S.popup_w > 0 && S.popup_h > 0) {
-            zwlr_layer_surface_v1_set_size(S.popup_layer, (uint32_t)popup_surface_w(), (uint32_t)popup_surface_h());
-        }
         if (which == 1 && S.popup_bg_effect && S.comp) {
             // Blur exactly the popup content rect as it slides inside the fixed surface.
             struct wl_region *reg = wl_compositor_create_region(S.comp);
@@ -1110,6 +1205,10 @@ void bb_end(void) {
                 ext_background_effect_surface_v1_set_blur_region(S.popup_bg_effect, reg);
                 wl_region_destroy(reg);
             }
+        }
+        if (which == 0 && S.bar_surf && S.bar_frame == NULL) {
+            S.bar_frame = wl_surface_frame(S.bar_surf);
+            if (S.bar_frame) wl_callback_add_listener(S.bar_frame, &bar_frame_listener, NULL);
         }
         wl_surface_attach(surf, sb->buf, 0, 0);
         wl_surface_damage_buffer(surf, 0, 0, S.draw_w, S.draw_h);
@@ -1159,6 +1258,30 @@ static void measure_compute_font(const char *font, int size, int bold, const cha
     pango_font_description_set_weight(M_fd, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
     pango_layout_set_font_description(M_layout, M_fd);
     pango_layout_set_text(M_layout, text, (int)len);
+    pango_layout_set_single_paragraph_mode(M_layout, TRUE);
+    pango_layout_set_ellipsize(M_layout, PANGO_ELLIPSIZE_NONE);
+    pango_layout_set_width(M_layout, -1);
+    int tw = 0, th = 0;
+    pango_layout_get_pixel_size(M_layout, &tw, &th);
+    *w = tw; *h = th;
+}
+
+static void measure_compute_wrap(const char *font, int size, int bold, const char *text, size_t len, int width, int *w, int *h) {
+    if (!M_cr) {
+        M_surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+        M_cr = cairo_create(M_surf);
+        M_layout = pango_cairo_create_layout(M_cr);
+        M_fd = pango_font_description_new();
+    }
+    pango_font_description_set_family(M_fd, font);
+    pango_font_description_set_absolute_size(M_fd, (double)size * PANGO_SCALE);
+    pango_font_description_set_weight(M_fd, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    pango_layout_set_font_description(M_layout, M_fd);
+    pango_layout_set_text(M_layout, text, (int)len);
+    pango_layout_set_single_paragraph_mode(M_layout, FALSE);
+    pango_layout_set_ellipsize(M_layout, PANGO_ELLIPSIZE_NONE);
+    pango_layout_set_wrap(M_layout, PANGO_WRAP_WORD_CHAR);
+    pango_layout_set_width(M_layout, width * PANGO_SCALE);
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(M_layout, &tw, &th);
     *w = tw; *h = th;
@@ -1168,10 +1291,66 @@ static void measure_compute(int size, int bold, const char *text, size_t len, in
     measure_compute_font(S.font, size, bold, text, len, w, h);
 }
 
+#define WCACHE_SIZE 512
+struct wrap_entry {
+    int used;
+    int size;
+    int bold;
+    int width;
+    uint64_t hash;
+    int w;
+    int h;
+};
+static struct wrap_entry wcache[WCACHE_SIZE];
+
+static void clear_wrap_cache(void) {
+    memset(wcache, 0, sizeof(wcache));
+}
+
+static uint64_t wrap_hash(const char *text, size_t len, int size, int bold, int width) {
+    uint64_t h = meas_hash(text, len, size, bold);
+    h ^= (uint64_t)(uint32_t)width * 0x94d049bb133111ebULL;
+    h ^= (uint64_t)len * 0x2545f4914f6cdd1dULL;
+    h ^= h >> 32;
+    return h ? h : 1;
+}
+
+static void measure_cached_popup(int size, int bold, const char *text, size_t len, int width,
+                                 int *out_w, int *out_h) {
+    uint64_t h = wrap_hash(text, len, size, bold, width);
+    unsigned idx = (unsigned)(h & (WCACHE_SIZE - 1));
+    for (int probe = 0; probe < WCACHE_SIZE; probe++) {
+        struct wrap_entry *e = &wcache[idx];
+        if (!e->used) break;
+        if (e->hash == h && e->size == size && e->bold == bold && e->width == width) {
+            *out_w = e->w;
+            *out_h = e->h;
+            return;
+        }
+        idx = (idx + 1) & (WCACHE_SIZE - 1);
+    }
+    if (width > 0) measure_compute_wrap(S.popup_font, size, bold, text, len, width, out_w, out_h);
+    else measure_compute_font(S.popup_font, size, bold, text, len, out_w, out_h);
+    struct wrap_entry *e = &wcache[idx];
+    e->used = 1;
+    e->size = size;
+    e->bold = bold;
+    e->width = width;
+    e->hash = h;
+    e->w = *out_w;
+    e->h = *out_h;
+}
+
 void bb_measure_popup(int size, int bold, const char *text, size_t len, struct bb_dims *out) {
     out->w = 0; out->h = 0;
     if (!text || len == 0) return;
-    measure_compute_font(S.popup_font, size, bold, text, len, &out->w, &out->h);
+    measure_cached_popup(size, bold, text, len, 0, &out->w, &out->h);
+}
+
+void bb_measure_popup_wrap(int size, int bold, const char *text, size_t len, int width, struct bb_dims *out) {
+    out->w = 0; out->h = 0;
+    if (!text || len == 0 || width <= 0) return;
+    measure_cached_popup(size, bold, text, len, width, &out->w, &out->h);
 }
 
 void bb_measure(int size, int bold, const char *text, size_t len, struct bb_dims *out) {

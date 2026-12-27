@@ -55,6 +55,7 @@ fn reload_config(mut app: App, path: str) -> bool needs { Wayland, std.sys.Fs, s
                         let ex2: i32 = if app.cfg.exclusive { 1 } else { 0 }
                         let _ = Wayland.bb_reconfigure(app.cfg.pos, app.cfg.size, app.cfg.mt, app.cfg.ml, app.cfg.mr, app.cfg.mb, ex2, app.cfg.layer)
                     }
+                    app.notif_heights_pw = -1
                     if app.popup != 0 { sync_popup_size(mut app) }
                     std.sys.Stdio.eprintln("bloodbar: config reloaded")
                     return true
@@ -90,6 +91,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
 
     let t0 = std.sys.Clock.now()
     let last_anim_tick = t0
+    let last_present = t0
     let next_frame_ns: u64 = 0
     let last_clock = t0
     let last_ws = t0
@@ -100,6 +102,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
     let last_popup = t0
     let last_weather = t0
     let last_media = t0
+    let last_scroll = t0
     let dirty = true
 
     loop {
@@ -107,6 +110,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
         let drawer_anim = app.drawer_p != app.drawer_target
         let popup_anim = app.popup != 0 && app.popup_p != app.popup_target
         let animating = drawer_anim || popup_anim
+        let scrolling = now - last_scroll < 250_000_000
 
         if animating {
             if next_frame_ns == 0 {
@@ -180,7 +184,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             last_ws = now
             dirty = true
         }
-        if !animating && now - last_audio >= 5_000_000_000 {
+        if !animating && !scrolling && now - last_audio >= 5_000_000_000 {
             refresh_audio(mut app)
             last_audio = now
             dirty = true
@@ -190,37 +194,30 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             last_sys = now
             dirty = true
         }
-        if !animating && now - last_net >= 5_000_000_000 {
+        if !animating && !scrolling && now - last_net >= 5_000_000_000 {
             refresh_network(mut app)
             last_net = now
             dirty = true
         }
-        if now - last_weather >= 200_000_000 {
+        if !scrolling && now - last_weather >= 200_000_000 {
             last_weather = now
             if refresh_weather(mut app) {
                 if app.popup == 7 { sync_popup_size(mut app) }
                 dirty = true
             }
         }
-        if now - last_media >= 10_000_000_000 {
+        if !scrolling && now - last_media >= 10_000_000_000 {
             last_media = now
             if refresh_media(mut app) {
                 if app.popup == 8 { sync_popup_size(mut app) }
                 dirty = true
             }
         }
-        let popup_refresh_ns: u64 = if app.popup == 2 { 300_000_000 } else { 1_000_000_000 }
-        if !animating && app.popup != 0 && now - last_popup >= popup_refresh_ns {
+        if !animating && !scrolling && app.popup == 2 && now - last_popup >= 300_000_000 {
             last_popup = now
-            if app.popup == 2 {
-                refresh_wifi(mut app)
-                sync_popup_size(mut app)
-                dirty = true
-            } else if app.popup == 3 {
-                refresh_notifs(mut app)
-                sync_popup_size(mut app)
-                dirty = true
-            }
+            refresh_wifi(mut app)
+            sync_popup_size(mut app)
+            dirty = true
         }
         if !cfg_watch && now - last_cfg >= 1_000_000_000 {
             last_cfg = now
@@ -228,34 +225,39 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
         }
 
         if dirty {
-            draw_bar(mut app)
-            if app.popup != 0 {
-                draw_popup(mut app)
+            let now_draw = std.sys.Clock.now()
+            let frame_due = now_draw >= last_present + frame_interval * 2
+            if frame_ready() || frame_due {
+                draw_bar(mut app)
+                if app.popup != 0 {
+                    draw_popup(mut app)
+                }
+                last_present = now_draw
+                dirty = false
             }
-            dirty = false
         }
 
-        let wait_ms: i32 = if animating {
-            let now2 = std.sys.Clock.now()
-            if next_frame_ns > now2 {
-                let rem = (next_frame_ns - now2) / 1_000_000
-                if rem < 1 { 1 } else if rem > 16 { 16 } else { rem.to_i32() }
-            } else {
-                0
-            }
-        } else if app.popup_close_at != 0 || app.audio_refresh_at != 0 || app.hover_open_at != 0 {
-            let now2 = std.sys.Clock.now()
+        let wait_now = std.sys.Clock.now()
+        let wait_ms: i32 = 200
+        if animating {
+            let target = if next_frame_ns != 0 { next_frame_ns } else { wait_now }
+            let rem = if target > wait_now { (target - wait_now) / 1_000_000 } else { 0 }
+            let ms: i32 = if rem < 1 { 1 } else if rem > 16 { 16 } else { rem.to_i32() }
+            if ms < wait_ms { wait_ms = ms }
+        }
+        if dirty && last_present != 0 {
+            let target = last_present + frame_interval * 2
+            let rem = if target > wait_now { (target - wait_now) / 1_000_000 } else { 0 }
+            let ms: i32 = if rem < 1 { 1 } else if rem > 16 { 16 } else { rem.to_i32() }
+            if ms < wait_ms { wait_ms = ms }
+        }
+        if app.popup_close_at != 0 || app.audio_refresh_at != 0 || app.hover_open_at != 0 {
             let target: u64 = app.popup_close_at
             if app.audio_refresh_at != 0 && (target == 0 || app.audio_refresh_at < target) { target = app.audio_refresh_at }
             if app.hover_open_at != 0 && (target == 0 || app.hover_open_at < target) { target = app.hover_open_at }
-            if target > now2 {
-                let rem = (target - now2) / 1_000_000
-                if rem < 1 { 1 } else if rem > 150 { 150 } else { rem.to_i32() }
-            } else {
-                0
-            }
-        } else {
-            200
+            let rem = if target > wait_now { (target - wait_now) / 1_000_000 } else { 0 }
+            let ms: i32 = if rem < 1 { 1 } else if rem > 150 { 150 } else { rem.to_i32() }
+            if ms < wait_ms { wait_ms = ms }
         }
         let w = Wayland.bb_wait(wait_ms)
         if w < 0 { return 1 }
@@ -273,6 +275,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             } else if e.kind == 17 {
                 if reload_config(mut app, path) { dirty = true }
             } else {
+                if e.kind == 4 { last_scroll = std.sys.Clock.now() }
                 let old_notif = app.notif_scroll
                 let old_wifi = app.wifi_scroll
                 handle_event(mut app, e)

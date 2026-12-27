@@ -20,7 +20,9 @@
 struct tray_item {
     int valid;
     char service[192];
+    char owner[192];
     char path[192];
+    int refresh_needed;
     char icon_name[192];
     char icon_theme_path[PATH_MAX];
     char title[192];
@@ -36,7 +38,6 @@ struct tray_item {
 static DBusConnection *g_conn;
 static int g_fd = -1;
 static int g_changed;
-static int g_refresh_all;
 static struct tray_item g_items[MAX_TRAY];
 static int g_nitems;
 static int g_show_passive = 0;
@@ -167,13 +168,44 @@ static int find_icon_ext(const char *name, const char *extra_dir, const char *ex
     return 0;
 }
 
+#define ICON_CACHE_SIZE 64
+struct icon_cache_entry {
+    int used;
+    char name[192];
+    char extra[PATH_MAX];
+    int found;
+    char path[PATH_MAX];
+};
+static struct icon_cache_entry g_icon_cache[ICON_CACHE_SIZE];
+static int g_icon_cache_n;
+
 static int find_icon_file(const char *name, const char *extra_dir, char *out, size_t cap) {
     if (!name || !*name) return 0;
+    const char *extra = extra_dir ? extra_dir : "";
+    for (int i = 0; i < g_icon_cache_n; i++) {
+        struct icon_cache_entry *e = &g_icon_cache[i];
+        if (!strcmp(e->name, name) && !strcmp(e->extra, extra)) {
+            if (e->found && out && cap > 0) snprintf(out, cap, "%s", e->path);
+            return e->found;
+        }
+    }
+    int found = 0;
+    char found_path[PATH_MAX];
+    found_path[0] = '\0';
     for (const char *ext = "svg"; ; ext = ext[0] == 's' ? "png" : "") {
         if (!*ext) break;
-        if (find_icon_ext(name, extra_dir, ext, out, cap)) return 1;
+        if (find_icon_ext(name, extra_dir, ext, found_path, sizeof(found_path))) { found = 1; break; }
     }
-    return 0;
+    if (found && out && cap > 0) snprintf(out, cap, "%s", found_path);
+    if (g_icon_cache_n < ICON_CACHE_SIZE) {
+        struct icon_cache_entry *e = &g_icon_cache[g_icon_cache_n++];
+        e->used = 1;
+        snprintf(e->name, sizeof(e->name), "%s", name);
+        snprintf(e->extra, sizeof(e->extra), "%s", extra);
+        e->found = found;
+        if (found) snprintf(e->path, sizeof(e->path), "%s", found_path);
+    }
+    return found;
 }
 
 static cairo_surface_t *load_svg_icon(const char *path, int size) {
@@ -410,6 +442,15 @@ static int tray_fetch(struct tray_item *it) {
         dbus_error_free(&err);
         return 0;
     }
+    // Reuse the decoded theme icon when the icon name did not change.
+    cairo_surface_t *prev_icon = NULL;
+    char prev_name[192] = "", prev_theme[PATH_MAX] = "";
+    if (it->icon && it->icon_name[0]) {
+        prev_icon = it->icon;
+        it->icon = NULL;
+        snprintf(prev_name, sizeof(prev_name), "%s", it->icon_name);
+        snprintf(prev_theme, sizeof(prev_theme), "%s", it->icon_theme_path);
+    }
     // Reset fields before parsing, keep identity and default path.
     clear_icon(it);
     it->icon_name[0] = 0;
@@ -421,10 +462,20 @@ static int tray_fetch(struct tray_item *it) {
     it->item_is_menu = 0;
     int ok = parse_properties_reply(reply, it);
     dbus_message_unref(reply);
-    if (!ok) return 0;
+    if (!ok) {
+        if (prev_icon) cairo_surface_destroy(prev_icon);
+        return 0;
+    }
 
     int have_icon = 0;
-    if (it->icon_name[0]) {
+    if (it->icon_name[0] && prev_icon && !strcmp(prev_name, it->icon_name) &&
+        !strcmp(prev_theme, it->icon_theme_path)) {
+        it->icon = prev_icon;
+        prev_icon = NULL;
+        have_icon = 1;
+    }
+    if (prev_icon) cairo_surface_destroy(prev_icon);
+    if (!have_icon && it->icon_name[0]) {
         char path[PATH_MAX];
         if (find_icon_variants(it->icon_name, it->icon_theme_path, path, sizeof(path))) {
             cairo_surface_t *s = load_icon_path(path, 64);
@@ -438,11 +489,18 @@ static int tray_fetch(struct tray_item *it) {
     return 1;
 }
 
-static void tray_pump(void) {
-    if (!g_conn || !g_refresh_all) return;
-    g_refresh_all = 0;
-    int i = 0, removed = 0;
+int bb_tray_refresh_pending(void) {
+    for (int i = 0; i < g_nitems; i++)
+        if (g_items[i].refresh_needed) return 1;
+    return 0;
+}
+
+void bb_tray_pump_pending(void) {
+    if (!g_conn) return;
+    int i = 0, removed = 0, fetched = 0;
     while (i < g_nitems) {
+        if (!g_items[i].refresh_needed) { i++; continue; }
+        g_items[i].refresh_needed = 0;
         if (!tray_fetch(&g_items[i])) {
             clear_icon(&g_items[i]);
             if (i + 1 < g_nitems) {
@@ -453,9 +511,10 @@ static void tray_pump(void) {
             removed = 1;
             continue;
         }
+        fetched = 1;
         i++;
     }
-    if (removed) mark_changed();
+    if (fetched || removed) mark_changed();
 }
 
 static void tray_add_item(const char *spec, const char *sender) {
@@ -480,7 +539,8 @@ static void tray_add_item(const char *spec, const char *sender) {
     if (!service[0]) return;
     for (int i = 0; i < g_nitems; i++) {
         if (!strcmp(g_items[i].service, service) && !strcmp(g_items[i].path, path)) {
-            g_refresh_all = 1;
+            if (sender) snprintf(g_items[i].owner, sizeof(g_items[i].owner), "%s", sender);
+            g_items[i].refresh_needed = 1;
             mark_changed();
             return;
         }
@@ -490,8 +550,9 @@ static void tray_add_item(const char *spec, const char *sender) {
     memset(it, 0, sizeof(*it));
     it->valid = 1;
     snprintf(it->service, sizeof(it->service), "%s", service);
+    if (sender) snprintf(it->owner, sizeof(it->owner), "%s", sender);
     snprintf(it->path, sizeof(it->path), "%s", path);
-    g_refresh_all = 1;
+    it->refresh_needed = 1;
     mark_changed();
 }
 
@@ -646,15 +707,32 @@ static DBusHandlerResult signal_filter(DBusConnection *conn, DBusMessage *msg, v
     if (dbus_message_get_type(msg) != DBUS_MESSAGE_TYPE_SIGNAL)
         return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     if (dbus_message_is_signal(msg, "org.freedesktop.DBus", "NameOwnerChanged")) {
-        g_refresh_all = 1;
-        mark_changed();
+        DBusMessageIter it;
+        const char *name = NULL;
+        if (!dbus_message_iter_init(msg, &it) || dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
+            return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        dbus_message_iter_get_basic(&it, &name);
+        if (!name) return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        for (int i = 0; i < g_nitems; i++) {
+            if (!strcmp(g_items[i].service, name) || !strcmp(g_items[i].owner, name)) {
+                g_items[i].refresh_needed = 1;
+                mark_changed();
+            }
+        }
     } else if (dbus_message_is_signal(msg, SNI_IFACE, "NewIcon") ||
                dbus_message_is_signal(msg, SNI_IFACE, "NewIconThemePath") ||
                dbus_message_is_signal(msg, SNI_IFACE, "NewTitle") ||
                dbus_message_is_signal(msg, SNI_IFACE, "NewStatus") ||
                dbus_message_is_signal(msg, SNI_IFACE, "NewAttentionIcon")) {
-        g_refresh_all = 1;
-        mark_changed();
+        const char *sender = dbus_message_get_sender(msg);
+        if (sender) {
+            for (int i = 0; i < g_nitems; i++) {
+                if (!strcmp(g_items[i].owner, sender) || !strcmp(g_items[i].service, sender)) {
+                    g_items[i].refresh_needed = 1;
+                    mark_changed();
+                }
+            }
+        }
     }
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
@@ -709,7 +787,6 @@ void bb_tray_dispatch(void) {
     if (!g_conn) return;
     dbus_connection_read_write(g_conn, 0);
     while (dbus_connection_dispatch(g_conn) == DBUS_DISPATCH_DATA_REMAINS) {}
-    tray_pump();
     dbus_connection_read_write(g_conn, 0);
     dbus_connection_flush(g_conn);
 }
