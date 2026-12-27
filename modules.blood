@@ -19,6 +19,14 @@ pub struct NotifInfo {
     pub body: str
 }
 
+pub struct MediaInfo {
+    pub player: str
+    pub status: str
+    pub artist: str
+    pub title: str
+    pub album: str
+}
+
 @derive(Copy)
 pub struct WeatherDay {
     pub y: i32
@@ -117,6 +125,13 @@ pub struct App {
     pub weather_lat: str
     pub weather_lon: str
 
+    pub media_active: bool
+    pub media_player: str
+    pub media_status: str
+    pub media_artist: str
+    pub media_title: str
+    pub media_album: str
+
     pub sink_track_x: i32
     pub sink_track_w: i32
     pub sink_track_y: i32
@@ -206,6 +221,12 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         weather_started_at: 0
         weather_lat: ""
         weather_lon: ""
+        media_active: false
+        media_player: ""
+        media_status: ""
+        media_artist: ""
+        media_title: ""
+        media_album: ""
         sink_track_x: 0
         sink_track_w: 0
         sink_track_y: 0
@@ -1039,6 +1060,68 @@ pub fn refresh_weather(mut app: App) -> bool needs { Wayland, std.sys.Env, std.s
     false
 }
 
+pub fn parse_media_text(text: str) -> Option<MediaInfo> {
+    let found = false
+    let player = ""
+    let status = ""
+    let artist = ""
+    let title = ""
+    let album = ""
+    for line in text.lines() {
+        let parts = line.split("|")
+        if parts.len() < 5 { continue }
+        let st = parts[1].trim().clone()
+        if st == "Stopped" { continue }
+        let ti = parts[3].trim().clone()
+        let ar = parts[2].trim().clone()
+        if ti.is_empty() && ar.is_empty() { continue }
+        let pl = parts[0].trim().clone()
+        let al = parts[4].trim().clone()
+        if !found || st == "Playing" {
+            found = true
+            player = pl
+            status = st
+            artist = ar
+            title = ti
+            album = al
+            if status == "Playing" { break }
+        }
+    }
+    if !found { return .None }
+    .Some(MediaInfo { player, status, artist, title, album })
+}
+
+pub fn refresh_media(mut app: App) -> bool needs { std.sys.Process, std.sys.Env } {
+    let text = sh_try("playerctl -a metadata --format '{{playerName}}|{{status}}|{{artist}}|{{title}}|{{album}}' 2>/dev/null")
+    let active = false
+    let player = ""
+    let status = ""
+    let artist = ""
+    let title = ""
+    let album = ""
+    match parse_media_text(text) {
+        .Some(m) => {
+            active = true
+            player = m.player
+            status = m.status
+            artist = m.artist
+            title = m.title
+            album = m.album
+        }
+        .None => {}
+    }
+    if active == app.media_active && player == app.media_player && status == app.media_status && artist == app.media_artist && title == app.media_title && album == app.media_album {
+        return false
+    }
+    app.media_active = active
+    app.media_player = player
+    app.media_status = status
+    app.media_artist = artist
+    app.media_title = title
+    app.media_album = album
+    true
+}
+
 pub fn refresh_all_on_start(mut app: App) needs { Wayland, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     refresh_clock(mut app)
     refresh_niri(mut app)
@@ -1048,4 +1131,5 @@ pub fn refresh_all_on_start(mut app: App) needs { Wayland, std.sys.Fs, std.sys.P
     refresh_system(mut app)
     refresh_wifi(mut app)
     spawn("nmcli device wifi rescan >/dev/null 2>&1")
+    let _ = refresh_media(mut app)
 }

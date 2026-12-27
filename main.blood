@@ -99,6 +99,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
     let last_cfg = t0
     let last_popup = t0
     let last_weather = t0
+    let last_media = t0
     let dirty = true
 
     loop {
@@ -189,6 +190,13 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             last_weather = now
             if refresh_weather(mut app) {
                 if app.popup == 7 { sync_popup_size(mut app) }
+                dirty = true
+            }
+        }
+        if now - last_media >= 10_000_000_000 {
+            last_media = now
+            if refresh_media(mut app) {
+                if app.popup == 8 { sync_popup_size(mut app) }
                 dirty = true
             }
         }

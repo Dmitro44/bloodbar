@@ -44,6 +44,7 @@ Config lookup: `$BLOODBAR_CONFIG`, then `$XDG_CONFIG_HOME/bloodbar/config.toml` 
 | `clock` | Time, vertical `HH`/`MM`, horizontal `HH:MM` |
 | `date` | Date, hover opens month calendar with weekday grid, accent weekends/today, month arrows and height fit to week count, `[date] popup = false` disables |
 | `weather` | Open-Meteo icon + temperature, hover popup with current conditions, feels-like, humidity, wind (m/s), rain chance, pressure, sunrise/sunset and 5-day forecast |
+| `media` | Now playing via `playerctl`: in horizontal bars shows status icon and `Title - Artist`, in vertical bars only play/pause icon (hidden when no player). Popup shows player, title, artist, album and previous/play-pause/next controls. Updates from MPRIS D-Bus signals with a 10 s fallback poll |
 | `tray-expander` | Hover drawer with StatusNotifierItem icons (up to 8). Horizontal arrow sits before icons and moves with the drawer. Click activates item or opens DBusMenu (submenus, Back), menu header shows SNI app `Title`/`Id` |
 | `network` | Wi-Fi/Ethernet/off via `nmcli`, hover/click opens fixed 9-row Wi-Fi popup with scroll, refresh action and click-to-connect |
 | `system-expander` | Hover drawer with `cpu`, `memory`, `temperature`. Horizontal right-block keeps header fixed and expands children left. Header click runs `[system-expander] click` (fallback `[system-icon] click`/`system_click`), child icons ignore click |
@@ -72,7 +73,7 @@ Vertical bars render two-line metric cells (value above icon), horizontal bars r
 - No keyboard input in popups (no Wi-Fi password entry, Escape does not close).
 - External notification daemon history from before bloodbar started is not imported, only notifications seen after start (plus saved `notifications.bin`) are shown.
 - Weather uses Open-Meteo only (no MET Norway fallback), metric units only, no hourly forecast or location map, auto-location uses `ip-api.com`.
-- Tray menus support DBusMenu/Back, no MPRIS media widget or arbitrary `exec` modules.
+- Tray menus support DBusMenu/Back, no arbitrary `exec` modules.
 - Multi-monitor positioning uses one logical screen size, fractional scaling is untested.
 - No rounded corners/shadows by design, styles live in TOML only.
 - No autostart is installed, launch `bloodbar` from niri or a systemd user unit.

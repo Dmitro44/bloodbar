@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <malloc.h>
+#include <dbus/dbus.h>
 
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "ext-background-effect-v1-client-protocol.h"
@@ -151,6 +152,51 @@ int bb_notif_init(void);
 int bb_notif_fd(void);
 void bb_notif_dispatch(void);
 int bb_notif_take_changed(void);
+
+static DBusConnection *g_media_conn;
+static int g_media_fd = -1;
+static int g_media_changed;
+
+static DBusHandlerResult media_filter(DBusConnection *conn, DBusMessage *msg, void *user) {
+    (void)conn;
+    (void)user;
+    if (dbus_message_get_type(msg) == DBUS_MESSAGE_TYPE_SIGNAL) g_media_changed = 1;
+    return DBUS_HANDLER_RESULT_HANDLED;
+}
+
+static void media_init(void) {
+    if (g_media_conn) return;
+    DBusError err;
+    dbus_error_init(&err);
+    g_media_conn = dbus_bus_get_private(DBUS_BUS_SESSION, &err);
+    if (!g_media_conn) {
+        dbus_error_free(&err);
+        return;
+    }
+    dbus_connection_set_exit_on_disconnect(g_media_conn, FALSE);
+    dbus_bus_add_match(g_media_conn,
+        "type='signal',interface='org.freedesktop.DBus.Properties',"
+        "member='PropertiesChanged',arg0='org.mpris.MediaPlayer2.Player'", &err);
+    if (dbus_error_is_set(&err)) dbus_error_free(&err);
+    dbus_bus_add_match(g_media_conn,
+        "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',"
+        "member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'", &err);
+    if (dbus_error_is_set(&err)) dbus_error_free(&err);
+    dbus_connection_add_filter(g_media_conn, media_filter, NULL, NULL);
+    dbus_connection_flush(g_media_conn);
+    dbus_connection_get_unix_fd(g_media_conn, &g_media_fd);
+    if (g_media_fd >= 0) {
+        int flags = fcntl(g_media_fd, F_GETFL, 0);
+        if (flags >= 0) fcntl(g_media_fd, F_SETFL, flags | O_NONBLOCK);
+    }
+}
+
+static void media_dispatch(void) {
+    if (!g_media_conn) return;
+    dbus_connection_read_write(g_media_conn, 0);
+    while (dbus_connection_dispatch(g_media_conn) == DBUS_DISPATCH_DATA_REMAINS) {}
+    dbus_connection_flush(g_media_conn);
+}
 
 int bb_tray_init(void);
 int bb_tray_fd(void);
@@ -696,6 +742,7 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     audio_watch_init();
     udev_watch_init();
     bb_notif_init();
+    media_init();
     return 1;
 }
 
@@ -751,8 +798,8 @@ int bb_wait(int timeout_ms) {
         if (wl_display_dispatch_pending(S.dpy) < 0) return -1;
     }
     wl_display_flush(S.dpy);
-    struct pollfd pfds[8];
-    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1, idx_notif = -1, idx_cfg = -1;
+    struct pollfd pfds[9];
+    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1, idx_notif = -1, idx_cfg = -1, idx_media = -1;
     int nfds = 0;
     pfds[nfds].fd = wl_display_get_fd(S.dpy);
     pfds[nfds].events = POLLIN;
@@ -802,6 +849,13 @@ int bb_wait(int timeout_ms) {
         pfds[nfds].revents = 0;
         nfds++;
     }
+    if (g_media_fd >= 0) {
+        idx_media = nfds;
+        pfds[nfds].fd = g_media_fd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
+    }
     int pr = poll(pfds, (nfds_t)nfds, timeout_ms);
     if (pr > 0 && (pfds[0].revents & POLLIN)) {
         if (wl_display_read_events(S.dpy) < 0) { wl_display_cancel_read(S.dpy); return -1; }
@@ -844,6 +898,13 @@ int bb_wait(int timeout_ms) {
             }
         }
         if (changed) emit(17, 0, 0, 0, 0, 0);
+    }
+    if (idx_media >= 0 && (pfds[idx_media].revents & (POLLIN | POLLERR | POLLHUP))) {
+        media_dispatch();
+    }
+    if (g_media_changed) {
+        g_media_changed = 0;
+        emit(18, 0, 0, 0, 0, 0);
     }
     if (bb_notif_take_changed()) emit(16, 0, 0, 0, 0, 0);
     flush_pointer_leave();

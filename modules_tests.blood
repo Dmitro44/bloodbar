@@ -126,3 +126,16 @@ test "horizontal tray arrow and expansion direction follow module block" {
     assert !tray_expand_left(app3)
     assert tray_arrow(app3) == "󰅃"
 }
+
+test "media parser skips stopped players and prefers playing one" {
+    let sample = "spotify|Paused|Artist A|Title A|Album A\nfirefox|Playing|Artist B|Title B|Album B\nvlc|Stopped|||"
+    let m = parse_media_text(sample) ?? MediaInfo { player: "", status: "", artist: "", title: "", album: "" }
+    assert m.player == "firefox"
+    assert m.status == "Playing"
+    assert m.artist == "Artist B"
+    assert m.title == "Title B"
+    assert m.album == "Album B"
+    assert parse_media_text("vlc|Stopped|||").is_none()
+    let m2 = parse_media_text("spotify|Paused|A|B|C") ?? MediaInfo { player: "", status: "", artist: "", title: "", album: "" }
+    assert m2.status == "Paused" && m2.title == "B"
+}

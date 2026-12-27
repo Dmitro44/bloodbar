@@ -297,7 +297,7 @@ pub fn parse_config(text: str) -> Option<Config> {
     let known: Vec<str> = [
         "workspaces", "clock", "date", "network", "system-expander", "tray-expander",
         "system", "cpu", "memory", "temperature", "system-icon", "backlight",
-        "volume.sink", "volume.source", "battery", "language", "notifications", "weather"
+        "volume.sink", "volume.source", "battery", "language", "notifications", "weather", "media"
     ]
     for name in known {
         if module_table(doc, name) is .Some(t) {

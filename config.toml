@@ -100,7 +100,7 @@ update_interval = 900
 padding = 6
 
 [modules]
-left = ["workspaces"]
+left = ["workspaces", "media"]
 center = ["clock", "date"]
 right = [
   "tray-expander",
