@@ -1562,6 +1562,12 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 let step = scroll_step(app.cfg, "volume.source")
                 let p = if e.value > 0 { app.src_vol - step } else { app.src_vol + step }
                 set_src_vol(mut app, p)
+            } else if id == 24 && app.media_active {
+                if e.value > 0 {
+                    spawn(media_cmd(app, "next"))
+                } else {
+                    spawn(media_cmd(app, "previous"))
+                }
             }
             return
         }
@@ -1583,7 +1589,11 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 }
                 return
             }
-            if id == 17 {
+            if id == 24 {
+                if app.media_active {
+                    spawn(media_cmd(app, "next"))
+                }
+            } else if id == 17 {
                 app.sink_muted = !app.sink_muted
                 app.audio_ignore_until = std.sys.Clock.now() + 150_000_000
                 spawn("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
@@ -1656,8 +1666,14 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             return
         }
         if id == 24 {
-            if popup_enabled(app.cfg, "media") {
-                open_popup(mut app, 8, e.x, e.y, false, "media")
+            if app.media_active {
+                if app.media_status == "Playing" {
+                    app.media_status = "Paused"
+                    spawn(media_cmd(app, "pause"))
+                } else {
+                    app.media_status = "Playing"
+                    spawn(media_cmd(app, "play"))
+                }
             }
             return
         }
