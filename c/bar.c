@@ -149,6 +149,7 @@ struct bb_state {
 static struct bb_state S;
 
 int bb_notif_init(void);
+int bb_notif_icon(int i, int x, int y, int size, void *cr);
 int bb_notif_fd(void);
 void bb_notif_dispatch(void);
 int bb_notif_take_changed(void);
@@ -209,6 +210,11 @@ int bb_tray_click(int idx, int right);
 int bb_tray_draw(int idx, int x, int y, int size) {
     if (!S.cr) return 0;
     return bb_tray_icon(idx, x, y, size, S.cr);
+}
+
+int bb_notif_draw_icon(int i, int x, int y, int size) {
+    if (!S.cr) return 0;
+    return bb_notif_icon(i, x, y, size, S.cr);
 }
 
 int bb_tray_activate(int idx, int right) {
@@ -1038,10 +1044,13 @@ static void bb_text_font(const char *font, int x, int y, int w, int h, const cha
     pango_font_description_set_weight(fd, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
     pango_layout_set_font_description(layout, fd);
     pango_layout_set_text(layout, text, (int)len);
+    pango_layout_set_single_paragraph_mode(layout, TRUE);
     if (w > 0) {
         pango_layout_set_width(layout, w * PANGO_SCALE);
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
         pango_layout_set_alignment(layout, align == 0 ? PANGO_ALIGN_LEFT : (align == 1 ? PANGO_ALIGN_CENTER : PANGO_ALIGN_RIGHT));
     } else {
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
         pango_layout_set_width(layout, -1);
     }
     int tw = 0, th = 0;

@@ -273,8 +273,12 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             } else if e.kind == 17 {
                 if reload_config(mut app, path) { dirty = true }
             } else {
+                let old_notif = app.notif_scroll
+                let old_wifi = app.wifi_scroll
                 handle_event(mut app, e)
-                dirty = true
+                let quiet_scroll = e.kind == 4 && e.surface == 1 &&
+                    ((app.popup == 3 && app.notif_scroll == old_notif) || (app.popup == 2 && app.wifi_scroll == old_wifi))
+                if !quiet_scroll { dirty = true }
             }
         }
     }

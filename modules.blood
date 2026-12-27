@@ -15,6 +15,7 @@ pub struct WifiInfo {
 
 pub struct NotifInfo {
     pub id: i64
+    pub app: str
     pub summary: str
     pub body: str
 }
@@ -650,6 +651,7 @@ pub fn refresh_notifs(mut app: App) needs { Wayland } {
     for i in 0..n {
         out.push(NotifInfo {
             id: notif_id(i)
+            app: notif_app(i)
             summary: notif_summary(i)
             body: notif_body(i)
         })

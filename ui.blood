@@ -803,7 +803,7 @@ fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
     }
     if kind == 3 {
         let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
-        return 50 + rows * 46 + 44
+        return 50 + rows * 64 + 44
     }
     if kind == 5 { return 112 }
     if kind == 6 { return 84 + cal_weeks(app.cal_y, app.cal_m) * 34 }
@@ -1051,20 +1051,29 @@ fn draw_popup_notifications(app: App, pw: i32, ph: i32) needs { Wayland } {
         for i in 0..count.to_u64() {
             let nt = app.notifs[su + i]
             let ii = i.to_i32()
-            let ry = y + ii * 46
-            draw_text(16, ry + 2, pw - 56, 20, trunc(nt.summary, 24), 14, popup_fg_of(app), 0, true)
-            draw_text(16, ry + 21, pw - 56, 18, trunc(nt.body, 34), 12, cfg.muted, 0, false)
-            let bx = pw - 32
-            let by = ry + 11
+            let ry = y + ii * 64
+            let ix = 16
+            let iy = ry + 17
+            if !notif_draw_icon(su.to_i32() + ii, ix, iy, 28) {
+                draw_icon(ix, iy, 28, 28, "󰭹", 18, cfg.muted, 1)
+            }
+            let app_name = if nt.app.is_empty() { "Notification" } else { nt.app.clone() }
+            let tx = 52
+            let tw = pw - tx - 48
+            draw_text(tx, ry + 4, tw, 14, app_name, 10, cfg.muted, 0, false)
+            draw_text(tx, ry + 18, tw, 20, nt.summary, 13, popup_fg_of(app), 0, true)
+            draw_text(tx, ry + 39, pw - tx - 16, 17, nt.body, 12, cfg.muted, 0, false)
+            let bx = pw - 36
+            let by = ry + 8
             hover_bg(app, 300 + ii, bx, by, 24, 24)
             let xcol = if app.popup_hover_id == 300 + ii { popup_fg_of(app) } else { cfg.muted }
             draw_text(bx, by, 24, 24, "×", 20, xcol, 1, false)
-            draw_rect(16, ry + 42, pw - 32, 1, hairline(cfg))
+            draw_rect(16, ry + 63, pw - 32, 1, hairline(cfg))
             hit(bx, by, 24, 24, 300 + ii)
         }
         if total > rows {
             let track_y = 52
-            let track_h = rows * 46 - 2
+            let track_h = rows * 64 - 4
             let max_scroll = total - rows
             let thumb_h: i32 = (track_h * rows) / total
             let th: i32 = if thumb_h < 14 { 14 } else { thumb_h }

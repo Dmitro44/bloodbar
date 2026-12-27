@@ -205,6 +205,82 @@ static cairo_surface_t *load_svg_icon(const char *path, int size) {
     return surf;
 }
 
+static int find_icon_variants(const char *name, const char *extra_dir, char *out, size_t cap) {
+    if (!name || !*name) return 0;
+    if (find_icon_file(name, extra_dir, out, cap)) return 1;
+    char alt[192];
+    snprintf(alt, sizeof(alt), "%s", name);
+    size_t al = strlen(alt);
+    if (al > 9 && !strcmp(alt + al - 9, "-symbolic")) {
+        alt[al - 9] = 0;
+        if (find_icon_file(alt, extra_dir, out, cap)) return 1;
+    }
+    char *dash = strrchr(alt, '-');
+    if (dash && dash != alt) {
+        *dash = 0;
+        if (find_icon_file(alt, extra_dir, out, cap)) return 1;
+    }
+    return 0;
+}
+
+static cairo_surface_t *load_icon_path(const char *path, int size) {
+    size_t plen = strlen(path);
+    cairo_surface_t *s;
+    if (plen >= 4 && !strcmp(path + plen - 4, ".svg")) s = load_svg_icon(path, size);
+    else s = cairo_image_surface_create_from_png(path);
+    if (s && cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(s);
+        return NULL;
+    }
+    return s;
+}
+
+cairo_surface_t *bb_icon_load(const char *icon_name, const char *app_name, int size) {
+    if (size <= 0) size = 64;
+    char path[PATH_MAX];
+    if (icon_name && *icon_name) {
+        const char *n = icon_name;
+        if (!strncmp(n, "file://", 7)) n += 7;
+        if (n[0] == '/') {
+            if (file_exists(n)) {
+                cairo_surface_t *s = load_icon_path(n, size);
+                if (s) return s;
+            }
+        } else if (find_icon_variants(n, NULL, path, sizeof(path))) {
+            cairo_surface_t *s = load_icon_path(path, size);
+            if (s) return s;
+        }
+    }
+    if (app_name && *app_name) {
+        if (find_icon_variants(app_name, NULL, path, sizeof(path))) {
+            cairo_surface_t *s = load_icon_path(path, size);
+            if (s) return s;
+        }
+        char norm[128];
+        size_t o = 0;
+        for (size_t i = 0; app_name[i] && o + 1 < sizeof(norm); i++) {
+            unsigned char c = (unsigned char)app_name[i];
+            if (c == ' ' || c == '\t') norm[o++] = '-';
+            else norm[o++] = (char)(c >= 'A' && c <= 'Z' ? c + 32 : c);
+        }
+        norm[o] = 0;
+        if (o > 0 && find_icon_variants(norm, NULL, path, sizeof(path))) {
+            cairo_surface_t *s = load_icon_path(path, size);
+            if (s) return s;
+        }
+        if (strstr(norm, "telegram")) {
+            static const char *aliases[] = { "org.telegram.desktop", "telegram", "telegram-panel" };
+            for (size_t i = 0; i < sizeof(aliases) / sizeof(aliases[0]); i++) {
+                if (find_icon_variants(aliases[i], NULL, path, sizeof(path))) {
+                    cairo_surface_t *s = load_icon_path(path, size);
+                    if (s) return s;
+                }
+            }
+        }
+    }
+    return NULL;
+}
+
 static void parse_pixmap_prop(DBusMessageIter *var, struct tray_item *it) {
     if (dbus_message_iter_get_arg_type(var) != DBUS_TYPE_ARRAY) return;
     DBusMessageIter arr;
@@ -350,32 +426,9 @@ static int tray_fetch(struct tray_item *it) {
     int have_icon = 0;
     if (it->icon_name[0]) {
         char path[PATH_MAX];
-        int found = find_icon_file(it->icon_name, it->icon_theme_path, path, sizeof(path));
-        if (!found) {
-            char alt[192];
-            snprintf(alt, sizeof(alt), "%s", it->icon_name);
-            size_t al = strlen(alt);
-            if (al > 9 && !strcmp(alt + al - 9, "-symbolic")) alt[al - 9] = 0;
-            found = find_icon_file(alt, it->icon_theme_path, path, sizeof(path));
-            if (!found) {
-                char *dash = strrchr(alt, '-');
-                if (dash && dash != alt) {
-                    *dash = 0;
-                    found = find_icon_file(alt, it->icon_theme_path, path, sizeof(path));
-                }
-            }
-        }
-        if (found) {
-            size_t plen = strlen(path);
-            cairo_surface_t *s;
-            if (plen >= 4 && !strcmp(path + plen - 4, ".svg")) s = load_svg_icon(path, 64);
-            else s = cairo_image_surface_create_from_png(path);
-            if (s && cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
-                it->icon = s;
-                have_icon = 1;
-            } else {
-                if (s) cairo_surface_destroy(s);
-            }
+        if (find_icon_variants(it->icon_name, it->icon_theme_path, path, sizeof(path))) {
+            cairo_surface_t *s = load_icon_path(path, 64);
+            if (s) { it->icon = s; have_icon = 1; }
         }
     }
     if (!have_icon && it->pix && it->pix_w > 0 && it->pix_h > 0) {

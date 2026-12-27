@@ -54,7 +54,7 @@ Config lookup: `$BLOODBAR_CONFIG`, then `$XDG_CONFIG_HOME/bloodbar/config.toml` 
 | `volume.sink` / `volume.source` | Volume/mute via `wpctl`, hover opens audio popup, click runs `click` (default `pavucontrol`), right click toggles mute, optional `scroll_step` wheel control |
 | `battery` | Charge/status from `/sys/class/power_supply/BAT*` |
 | `language` | niri keyboard layout (`US`/`RU`), click switches next layout |
-| `notifications` | Bell, universal `org.freedesktop.Notifications` daemon if name is free, otherwise session-bus monitor for standard `Notify` calls (works with mako/dunst/swaync/etc.). Persistent list in `~/.local/state/bloodbar/notifications.bin`, per-item `×`, `Clear all`, scrollable rows |
+| `notifications` | Bell, universal `org.freedesktop.Notifications` daemon if name is free, otherwise session-bus monitor for standard `Notify` calls (works with mako/dunst/swaync/etc.). Persistent list in `~/.local/state/bloodbar/notifications.bin`, per-item `×`, `Clear all`, scrollable rows with app icon, app name, cleaned single-line summary/body |
 
 Vertical bars render two-line metric cells (value above icon), horizontal bars render value and icon inline. Popup surface namespace is `bloodbar-popup` (bar is `bloodbar`), popups request blur via `ext-background-effect-v1` over the visible content rect. Hover/click opens popups, leaving popup/bar closes them after a short grace period. Clicking a tray icon closes an open tray menu first.
 

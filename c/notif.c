@@ -12,10 +12,11 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <cairo/cairo.h>
 
 #define NOTIF_IFACE "org.freedesktop.Notifications"
 #define NOTIF_PATH "/org/freedesktop/Notifications"
-#define STATE_MAGIC "BBN4"
+#define STATE_MAGIC "BBN5"
 #define MAX_LOAD 65536
 
 struct notif_entry {
@@ -24,9 +25,13 @@ struct notif_entry {
     uint8_t source; // 0 = bloodbar built-in daemon, 1 = legacy mako import, 2 = bus monitor
     uint8_t hidden; // dismissed by the user via the per-notification cross
     char owner[64];
+    char app[128];
+    char icon[256];
     char summary[512];
     char body[1024];
 };
+
+extern cairo_surface_t *bb_icon_load(const char *icon_name, const char *app_name, int size);
 
 struct pending_call {
     int used;
@@ -62,6 +67,62 @@ static void copy_utf8(char *dst, size_t cap, const char *src) {
     }
     memcpy(dst, src, cut);
     dst[cut] = '\0';
+}
+
+static size_t clean_entity(const char *s, char *out) {
+    if (!strncmp(s, "&amp;", 5)) { *out = '&'; return 5; }
+    if (!strncmp(s, "&lt;", 4)) { *out = '<'; return 4; }
+    if (!strncmp(s, "&gt;", 4)) { *out = '>'; return 4; }
+    if (!strncmp(s, "&quot;", 6)) { *out = '"'; return 6; }
+    if (!strncmp(s, "&#39;", 5)) { *out = '\''; return 5; }
+    if (!strncmp(s, "&nbsp;", 6)) { *out = ' '; return 6; }
+    return 0;
+}
+
+static void clean_text(char *dst, size_t cap, const char *src) {
+    if (!dst || cap == 0) return;
+    if (!src) { dst[0] = '\0'; return; }
+    size_t o = 0;
+    int last_space = 1;
+    for (size_t i = 0; src[i] && o + 1 < cap; ) {
+        unsigned char c = (unsigned char)src[i];
+        if (c == '<') {
+            unsigned char n = (unsigned char)src[i + 1];
+            if ((n >= 'a' && n <= 'z') || (n >= 'A' && n <= 'Z') || n == '/' || n == '!') {
+                i++;
+                while (src[i] && src[i] != '>') i++;
+                if (src[i] == '>') i++;
+                continue;
+            }
+        }
+        if (c == '&') {
+            char ent = 0;
+            size_t used = clean_entity(src + i, &ent);
+            if (used) {
+                i += used;
+                c = (unsigned char)ent;
+                if (c == ' ') { if (last_space) continue; last_space = 1; dst[o++] = ' '; continue; }
+            }
+        }
+        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+        if (c == ' ') {
+            if (last_space) { i++; continue; }
+            last_space = 1;
+            dst[o++] = ' ';
+            i++;
+            continue;
+        }
+        last_space = 0;
+        dst[o++] = (char)c;
+        i++;
+    }
+    while (o > 0 && dst[o - 1] == ' ') o--;
+    if (o > 0 && ((unsigned char)dst[o - 1] & 0xC0) == 0x80) {
+        size_t k = o - 1;
+        while (k > 0 && ((unsigned char)dst[k] & 0xC0) == 0x80) k--;
+        if (((unsigned char)dst[k] & 0xC0) == 0xC0) o = k;
+    }
+    dst[o] = '\0';
 }
 
 static void state_path(char *out, size_t cap) {
@@ -130,6 +191,12 @@ static void save_state(void) {
         fwrite(e->summary, 1, slen, f);
         fwrite(&blen, 4, 1, f);
         fwrite(e->body, 1, blen, f);
+        uint16_t alen = (uint16_t)strlen(e->app);
+        uint16_t ilen = (uint16_t)strlen(e->icon);
+        fwrite(&alen, 2, 1, f);
+        if (alen) fwrite(e->app, 1, alen, f);
+        fwrite(&ilen, 2, 1, f);
+        if (ilen) fwrite(e->icon, 1, ilen, f);
     }
     fclose(f);
     rename(tmp, path);
@@ -141,10 +208,12 @@ static void load_state(void) {
     FILE *f = fopen(path, "rb");
     if (!f) return;
     char magic[4];
-    if (fread(magic, 1, 4, f) != 4 || memcmp(magic, STATE_MAGIC, 4) != 0) {
+    if (fread(magic, 1, 4, f) != 4 ||
+        (memcmp(magic, STATE_MAGIC, 4) != 0 && memcmp(magic, "BBN4", 4) != 0)) {
         fclose(f);
         return;
     }
+    int old_format = memcmp(magic, "BBN4", 4) == 0;
     uint32_t owner_len = 0;
     if (fread(&owner_len, 4, 1, f) != 1 || owner_len >= sizeof(g_cleared_owner)) {
         fclose(f);
@@ -186,6 +255,15 @@ static void load_state(void) {
         }
         if (blen && fread(e.body, 1, blen, f) != blen) { fclose(f); return; }
         e.body[blen] = '\0';
+        if (!old_format) {
+            uint16_t alen = 0, ilen = 0;
+            if (fread(&alen, 2, 1, f) != 1 || alen >= sizeof(e.app)) { fclose(f); return; }
+            if (alen && fread(e.app, 1, alen, f) != alen) { fclose(f); return; }
+            e.app[alen] = '\0';
+            if (fread(&ilen, 2, 1, f) != 1 || ilen >= sizeof(e.icon)) { fclose(f); return; }
+            if (ilen && fread(e.icon, 1, ilen, f) != ilen) { fclose(f); return; }
+            e.icon[ilen] = '\0';
+        }
         if (!ensure_cap(g_n + 1)) { fclose(f); return; }
         g_items[g_n++] = e;
         if (e.seq > g_seq) g_seq = e.seq;
@@ -202,13 +280,20 @@ static int find_entry(uint8_t source, const char *owner, uint32_t ext_id) {
     return -1;
 }
 
-static int set_entry_text(struct notif_entry *e, const char *summary, const char *body) {
+static int set_entry_text(struct notif_entry *e, const char *app, const char *icon,
+                          const char *summary, const char *body) {
     char ns[sizeof(e->summary)], nb[sizeof(e->body)];
-    copy_utf8(ns, sizeof(ns), summary);
-    copy_utf8(nb, sizeof(nb), body);
-    int changed = strcmp(e->summary, ns) != 0 || strcmp(e->body, nb) != 0;
+    char na[sizeof(e->app)], ni[sizeof(e->icon)];
+    clean_text(ns, sizeof(ns), summary);
+    clean_text(nb, sizeof(nb), body);
+    copy_utf8(na, sizeof(na), app);
+    copy_utf8(ni, sizeof(ni), icon);
+    int changed = strcmp(e->summary, ns) != 0 || strcmp(e->body, nb) != 0 ||
+                  strcmp(e->app, na) != 0 || strcmp(e->icon, ni) != 0;
     memcpy(e->summary, ns, sizeof(ns));
     memcpy(e->body, nb, sizeof(nb));
+    memcpy(e->app, na, sizeof(na));
+    memcpy(e->icon, ni, sizeof(ni));
     return changed;
 }
 
@@ -248,11 +333,11 @@ static DBusHandlerResult send_invalid(DBusConnection *conn, DBusMessage *msg) {
 }
 
 static uint32_t store_notification(const char *app, uint32_t replaces,
-                                   const char *summary, const char *body) {
+                                   const char *icon, const char *summary, const char *body) {
     if (replaces != 0) {
         int idx = find_entry(0, "", replaces);
         if (idx >= 0 && !g_items[idx].hidden) {
-            if (set_entry_text(&g_items[idx], summary, body)) {
+            if (set_entry_text(&g_items[idx], app, icon, summary, body)) {
                 g_changed = 1;
                 save_state();
             }
@@ -264,8 +349,7 @@ static uint32_t store_notification(const char *app, uint32_t replaces,
     struct notif_entry *e = prepend_entry(0, "", id);
     if (!e) return id;
     e->ext_id = id;
-    (void)app;
-    set_entry_text(e, summary, body);
+    set_entry_text(e, app, icon, summary, body);
     g_changed = 1;
     save_state();
     return id;
@@ -296,7 +380,6 @@ static DBusHandlerResult notif_message(DBusConnection *conn, DBusMessage *msg, v
             return send_invalid(conn, msg);
         const char *icon = "";
         dbus_message_iter_get_basic(&it, &icon);
-        (void)icon;
         dbus_message_iter_next(&it);
         if (dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
             return send_invalid(conn, msg);
@@ -307,7 +390,7 @@ static DBusHandlerResult notif_message(DBusConnection *conn, DBusMessage *msg, v
             return send_invalid(conn, msg);
         const char *body = "";
         dbus_message_iter_get_basic(&it, &body);
-        uint32_t id = store_notification(app, replaces, summary, body);
+        uint32_t id = store_notification(app, replaces, icon, summary, body);
         DBusMessage *r = dbus_message_new_method_return(msg);
         if (r) {
             dbus_message_append_args(r, DBUS_TYPE_UINT32, &id, DBUS_TYPE_INVALID);
@@ -492,7 +575,6 @@ static DBusHandlerResult monitor_filter(DBusConnection *conn, DBusMessage *msg, 
             return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
         const char *icon = "";
         dbus_message_iter_get_basic(&it, &icon);
-        (void)icon;
         dbus_message_iter_next(&it);
         if (dbus_message_iter_get_arg_type(&it) != DBUS_TYPE_STRING)
             return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
@@ -509,7 +591,7 @@ static DBusHandlerResult monitor_filter(DBusConnection *conn, DBusMessage *msg, 
             idx = find_entry(2, g_ext_owner, replaces);
         uint64_t seq = 0;
         if (idx >= 0) {
-            if (set_entry_text(&g_items[idx], summary, body)) {
+            if (set_entry_text(&g_items[idx], app, icon, summary, body)) {
                 g_changed = 1;
                 save_state();
             }
@@ -517,8 +599,7 @@ static DBusHandlerResult monitor_filter(DBusConnection *conn, DBusMessage *msg, 
         } else {
             struct notif_entry *e = prepend_entry(2, "", 0);
             if (!e) return DBUS_HANDLER_RESULT_HANDLED;
-            set_entry_text(e, summary, body);
-            (void)app;
+            set_entry_text(e, app, icon, summary, body);
             seq = e->seq;
             g_changed = 1;
             save_state();
@@ -692,7 +773,7 @@ int bb_notif_summary(int i, char *out, size_t cap) {
     out[0] = '\0';
     struct notif_entry *e = entry_by_visible(i);
     if (!e) return 0;
-    snprintf(out, cap, "%s", e->summary);
+    clean_text(out, cap, e->summary);
     return (int)strlen(out);
 }
 
@@ -701,8 +782,65 @@ int bb_notif_body(int i, char *out, size_t cap) {
     out[0] = '\0';
     struct notif_entry *e = entry_by_visible(i);
     if (!e) return 0;
-    snprintf(out, cap, "%s", e->body);
+    clean_text(out, cap, e->body);
     return (int)strlen(out);
+}
+
+int bb_notif_app(int i, char *out, size_t cap) {
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    struct notif_entry *e = entry_by_visible(i);
+    if (!e) return 0;
+    clean_text(out, cap, e->app);
+    return (int)strlen(out);
+}
+
+struct notif_icon_cache {
+    char key[420];
+    cairo_surface_t *surf;
+};
+#define MAX_NOTIF_ICONS 32
+static struct notif_icon_cache g_icon_cache[MAX_NOTIF_ICONS];
+static int g_icon_cache_n;
+
+static cairo_surface_t *entry_icon_surface(const struct notif_entry *e) {
+    char key[420];
+    snprintf(key, sizeof(key), "%s|%s", e->icon, e->app);
+    for (int i = 0; i < g_icon_cache_n; i++) {
+        if (!strcmp(g_icon_cache[i].key, key)) return g_icon_cache[i].surf;
+    }
+    if (g_icon_cache_n >= MAX_NOTIF_ICONS) {
+        for (int i = 0; i < g_icon_cache_n; i++)
+            if (g_icon_cache[i].surf) cairo_surface_destroy(g_icon_cache[i].surf);
+        g_icon_cache_n = 0;
+    }
+    cairo_surface_t *s = bb_icon_load(e->icon, e->app, 64);
+    struct notif_icon_cache *c = &g_icon_cache[g_icon_cache_n++];
+    snprintf(c->key, sizeof(c->key), "%s", key);
+    c->surf = s;
+    return s;
+}
+
+int bb_notif_icon(int i, int x, int y, int size, void *cr_ptr) {
+    struct notif_entry *e = entry_by_visible(i);
+    if (!e || !cr_ptr || size <= 0) return 0;
+    cairo_surface_t *s = entry_icon_surface(e);
+    if (!s) return 0;
+    int iw = cairo_image_surface_get_width(s);
+    int ih = cairo_image_surface_get_height(s);
+    if (iw <= 0 || ih <= 0) return 0;
+    cairo_t *cr = (cairo_t *)cr_ptr;
+    cairo_save(cr);
+    cairo_translate(cr, x, y);
+    cairo_scale(cr, (double)size / (double)iw, (double)size / (double)ih);
+    cairo_pattern_t *pat = cairo_pattern_create_for_surface(s);
+    cairo_pattern_set_filter(pat, CAIRO_FILTER_BEST);
+    cairo_pattern_set_extend(pat, CAIRO_EXTEND_PAD);
+    cairo_set_source(cr, pat);
+    cairo_paint(cr);
+    cairo_pattern_destroy(pat);
+    cairo_restore(cr);
+    return 1;
 }
 
 void bb_notif_dismiss(long long id) {

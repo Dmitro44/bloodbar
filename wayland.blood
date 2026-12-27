@@ -64,6 +64,8 @@ pub extern service Wayland {
     fn bb_notif_id(i: i32) -> i64 = "bb_notif_id";
     fn bb_notif_summary(i: i32, mut out: [u8]) -> i32 = "bb_notif_summary";
     fn bb_notif_body(i: i32, mut out: [u8]) -> i32 = "bb_notif_body";
+    fn bb_notif_app(i: i32, mut out: [u8]) -> i32 = "bb_notif_app";
+    fn bb_notif_draw_icon(i: i32, x: i32, y: i32, size: i32) -> i32 = "bb_notif_draw_icon";
     fn bb_notif_clear_all() = "bb_notif_clear_all";
     fn bb_notif_dismiss(id: i64) = "bb_notif_dismiss";
 }
@@ -163,6 +165,19 @@ pub fn notif_body(i: i32) -> str needs { Wayland } {
     if n <= 0 { return "" }
     let out = buf.slice_mut(0, n.to_u64())
     std.bytes.to_str(out) ?? ""
+}
+
+pub fn notif_app(i: i32) -> str needs { Wayland } {
+    let buf = Vec.zeroed_u8(128)
+    let slice = buf.slice_mut(0, 128)
+    let n = Wayland.bb_notif_app(i, mut slice)
+    if n <= 0 { return "" }
+    let out = buf.slice_mut(0, n.to_u64())
+    std.bytes.to_str(out) ?? ""
+}
+
+pub fn notif_draw_icon(i: i32, x: i32, y: i32, size: i32) -> bool needs { Wayland } {
+    Wayland.bb_notif_draw_icon(i, x, y, size) != 0
 }
 
 pub fn notif_clear_all() needs { Wayland } {
