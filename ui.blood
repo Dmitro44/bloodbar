@@ -282,6 +282,10 @@ fn media_label(app: App) -> str {
     }
 }
 
+fn media_scroll_threshold(cfg: Config) -> i32 {
+    scroll_step(cfg, "media") * 150
+}
+
 fn media_cmd(app: App, action: str) -> str {
     let player = app.media_player.clone()
     if player.is_empty() {
@@ -1563,10 +1567,19 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
                 let p = if e.value > 0 { app.src_vol - step } else { app.src_vol + step }
                 set_src_vol(mut app, p)
             } else if id == 24 && app.media_active {
-                if e.value > 0 {
-                    spawn(media_cmd(app, "next"))
-                } else {
-                    spawn(media_cmd(app, "previous"))
+                if e.value != 0 {
+                    if app.media_scroll != 0 && ((app.media_scroll > 0) != (e.value > 0)) {
+                        app.media_scroll = 0
+                    }
+                    app.media_scroll += e.value
+                    let threshold = media_scroll_threshold(app.cfg)
+                    if app.media_scroll >= threshold {
+                        app.media_scroll = 0
+                        spawn(media_cmd(app, "next"))
+                    } else if app.media_scroll <= -threshold {
+                        app.media_scroll = 0
+                        spawn(media_cmd(app, "previous"))
+                    }
                 }
             }
             return

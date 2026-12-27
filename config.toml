@@ -99,6 +99,9 @@ location = ""
 update_interval = 900
 padding = 6
 
+[media]
+scroll_step = 5
+
 [modules]
 left = ["workspaces", "media"]
 center = ["clock", "date"]

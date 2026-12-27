@@ -139,3 +139,11 @@ test "media parser skips stopped players and prefers playing one" {
     let m2 = parse_media_text("spotify|Paused|A|B|C") ?? MediaInfo { player: "", status: "", artist: "", title: "", album: "" }
     assert m2.status == "Paused" && m2.title == "B"
 }
+
+test "media scroll threshold scales with scroll_step" {
+    let cfg = parse_config("[media]\nscroll_step = 10\n") ?? Config.default()
+    assert scroll_step(cfg, "media") == 10
+    assert media_scroll_threshold(cfg) == 1500
+    let cfg2 = parse_config("") ?? Config.default()
+    assert media_scroll_threshold(cfg2) == 750
+}

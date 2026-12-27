@@ -440,7 +440,11 @@ static void pointer_axis(void *data, struct wl_pointer *p, uint32_t time,
                          uint32_t axis, wl_fixed_t value) {
     (void)data; (void)p; (void)time;
     if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
-    int v = value > 0 ? 1 : -1;
+    double dv = wl_fixed_to_double(value);
+    int v = (int)(dv * 10.0);
+    if (v == 0 && dv != 0.0) v = dv > 0.0 ? 1 : -1;
+    if (v > 3000) v = 3000;
+    if (v < -3000) v = -3000;
     int surf_id = -1;
     if (S.pointer_surface == S.bar_surf && S.bar_surf) surf_id = 0;
     else if (S.pointer_surface == S.popup_surf && S.popup_surf) surf_id = 1;
