@@ -9,7 +9,7 @@ Requirements:
 - [Blood](https://github.com/anomalyco/blood) 0.0.25 (`export PATH="$HOME/.blood/bin:$PATH"`)
 - Clang and dev packages: `wayland-client`, `cairo`, `pangocairo`, `pango`, `glib-2.0`, `gobject-2.0`, `harfbuzz`, `dbus-1`, `libpulse`, `libudev`
 - niri 26.04 or another compositor with `zwlr_layer_shell_v1`
-- CLI tools: `wpctl`, `nmcli`, `brightnessctl`, `curl`, `niri`
+- CLI tools: `wpctl`, `nmcli`, `brightnessctl`, `curl`, `playerctl`, `niri`, plus optional `rsvg-convert` for SVG tray theme icons (falls back to embedded SNI pixmaps)
 - Fonts: `font` should be a Nerd Font family (default `JetBrainsMono Nerd Font Propo`) so bar icons render. `popup_font` can be any installed family with Regular/Bold (default `sans-serif`, resolved by fontconfig to the system sans font such as Noto Sans or Adwaita Sans)
 
 ```sh

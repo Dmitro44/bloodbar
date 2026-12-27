@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <fcntl.h>
+#include <sys/wait.h>
 
 #define MAX_TRAY 16
 
@@ -115,13 +116,10 @@ static int find_icon_recursive(const char *dir, const char *filename, char *out,
     return found;
 }
 
-static int find_icon_file(const char *name, const char *extra_dir, char *out, size_t cap) {
+static int find_icon_ext(const char *name, const char *extra_dir, const char *ext, char *out, size_t cap) {
     if (!name || !*name) return 0;
     char file[256];
-    snprintf(file, sizeof(file), "%s.png", name);
-    if (name[0] == '/') {
-        if (file_exists(name)) { snprintf(out, cap, "%s", name); return 1; }
-    }
+    snprintf(file, sizeof(file), "%s.%s", name, ext);
     if (extra_dir && *extra_dir) {
         char p[PATH_MAX];
         snprintf(p, sizeof(p), "%s/%s", extra_dir, file);
@@ -140,10 +138,12 @@ static int find_icon_file(const char *name, const char *extra_dir, char *out, si
     snprintf(roots[nr++], sizeof(roots[0]), "/usr/local/share/icons");
     snprintf(roots[nr++], sizeof(roots[0]), "/usr/share/icons");
     static const char *subdirs[] = {
+        "hicolor/scalable/apps", "hicolor/scalable/status", "hicolor/scalable/panel",
         "hicolor/22x22/apps", "hicolor/22x22/status", "hicolor/22x22/panel",
         "hicolor/24x24/apps", "hicolor/24x24/status", "hicolor/24x24/panel",
-        "hicolor/32x32/apps", "hicolor/32x32/status", "hicolor/48x48/apps",
-        "hicolor/48x48/status", "hicolor/64x64/apps",
+        "hicolor/32x32/apps", "hicolor/32x32/status", "hicolor/32x32/panel",
+        "hicolor/48x48/apps", "hicolor/48x48/status", "hicolor/48x48/panel",
+        "hicolor/64x64/apps", "hicolor/64x64/status", "hicolor/64x64/panel",
         "Adwaita/22x22/status", "Adwaita/24x24/status", "Adwaita/16x16/status",
         "breeze/22x22/apps", "breeze/22x22/status",
         "breeze-dark/22x22/apps", "breeze-dark/22x22/status"
@@ -165,6 +165,44 @@ static int find_icon_file(const char *name, const char *extra_dir, char *out, si
         if (find_icon_recursive(roots[i], file, out, cap, 0)) return 1;
     }
     return 0;
+}
+
+static int find_icon_file(const char *name, const char *extra_dir, char *out, size_t cap) {
+    if (!name || !*name) return 0;
+    for (const char *ext = "svg"; ; ext = ext[0] == 's' ? "png" : "") {
+        if (!*ext) break;
+        if (find_icon_ext(name, extra_dir, ext, out, cap)) return 1;
+    }
+    return 0;
+}
+
+static cairo_surface_t *load_svg_icon(const char *path, int size) {
+    char tmpl[] = "/tmp/bloodbar-tray-XXXXXX";
+    int fd = mkstemp(tmpl);
+    if (fd < 0) return NULL;
+    close(fd);
+    char dim[16];
+    snprintf(dim, sizeof(dim), "%d", size);
+    pid_t pid = fork();
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) { dup2(devnull, 0); dup2(devnull, 2); if (devnull > 2) close(devnull); }
+        execlp("rsvg-convert", "rsvg-convert", "-w", dim, "-h", dim, "-o", tmpl, path, (char *)NULL);
+        _exit(127);
+    }
+    if (pid < 0) { unlink(tmpl); return NULL; }
+    int st = 0;
+    if (waitpid(pid, &st, 0) < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+        unlink(tmpl);
+        return NULL;
+    }
+    cairo_surface_t *surf = cairo_image_surface_create_from_png(tmpl);
+    unlink(tmpl);
+    if (surf && cairo_surface_status(surf) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(surf);
+        return NULL;
+    }
+    return surf;
 }
 
 static void parse_pixmap_prop(DBusMessageIter *var, struct tray_item *it) {
@@ -309,10 +347,8 @@ static int tray_fetch(struct tray_item *it) {
     dbus_message_unref(reply);
     if (!ok) return 0;
 
-    if (it->pix && it->pix_w > 0 && it->pix_h > 0) {
-        it->icon = cairo_image_surface_create_for_data((unsigned char *)it->pix,
-            CAIRO_FORMAT_ARGB32, it->pix_w, it->pix_h, it->pix_w * 4);
-    } else if (it->icon_name[0]) {
+    int have_icon = 0;
+    if (it->icon_name[0]) {
         char path[PATH_MAX];
         int found = find_icon_file(it->icon_name, it->icon_theme_path, path, sizeof(path));
         if (!found) {
@@ -330,13 +366,21 @@ static int tray_fetch(struct tray_item *it) {
             }
         }
         if (found) {
-            cairo_surface_t *s = cairo_image_surface_create_from_png(path);
+            size_t plen = strlen(path);
+            cairo_surface_t *s;
+            if (plen >= 4 && !strcmp(path + plen - 4, ".svg")) s = load_svg_icon(path, 64);
+            else s = cairo_image_surface_create_from_png(path);
             if (s && cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
                 it->icon = s;
+                have_icon = 1;
             } else {
                 if (s) cairo_surface_destroy(s);
             }
         }
+    }
+    if (!have_icon && it->pix && it->pix_w > 0 && it->pix_h > 0) {
+        it->icon = cairo_image_surface_create_for_data((unsigned char *)it->pix,
+            CAIRO_FORMAT_ARGB32, it->pix_w, it->pix_h, it->pix_w * 4);
     }
     return 1;
 }
@@ -637,8 +681,12 @@ int bb_tray_icon(int idx, int x, int y, int size, void *cr_ptr) {
     cairo_save(cr);
     cairo_translate(cr, x, y);
     cairo_scale(cr, (double)size / (double)iw, (double)size / (double)ih);
-    cairo_set_source_surface(cr, it->icon, 0, 0);
+    cairo_pattern_t *pat = cairo_pattern_create_for_surface(it->icon);
+    cairo_pattern_set_filter(pat, CAIRO_FILTER_BEST);
+    cairo_pattern_set_extend(pat, CAIRO_EXTEND_PAD);
+    cairo_set_source(cr, pat);
     cairo_paint(cr);
+    cairo_pattern_destroy(pat);
     cairo_restore(cr);
     return 1;
 }
