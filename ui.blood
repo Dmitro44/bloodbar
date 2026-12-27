@@ -813,7 +813,7 @@ fn popup_height(app: App, kind: i32) -> i32 needs { Wayland } {
     }
     if kind == 8 {
         if !app.media_active { return 120 }
-        return 208
+        return 184
     }
     if kind == 4 {
         let mut_h: i32 = 44 + 8
@@ -1250,11 +1250,7 @@ fn draw_popup_media(app: App, pw: i32, ph: i32) needs { Wayland } {
         draw_text(16, 102, pw - 32, 18, trunc(app.media_album, 40), 12, cfg.muted, 0, false)
     }
     draw_rect(0, 128, pw, 1, hairline(cfg))
-    let status = if app.media_status.is_empty() { "Stopped" } else { app.media_status.clone() }
-    let player = app.media_player.clone()
-    let line = if player.is_empty() { status } else { "${status} - ${player}" }
-    draw_text(16, 136, pw - 32, 20, trunc(line, 40), 12, cfg.muted, 0, false)
-    let y: i32 = 164
+    let y: i32 = 142
     draw_media_button(app, 701, if app.media_status == "Playing" { "󰏤" } else { "󰐊" }, pw / 2, y)
     draw_media_button(app, 700, "󰒮", pw / 2 - 52, y)
     draw_media_button(app, 702, "󰒭", pw / 2 + 52, y)
