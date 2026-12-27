@@ -192,7 +192,8 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                 dirty = true
             }
         }
-        if !animating && app.popup != 0 && now - last_popup >= 1_000_000_000 {
+        let popup_refresh_ns: u64 = if app.popup == 2 { 300_000_000 } else { 1_000_000_000 }
+        if !animating && app.popup != 0 && now - last_popup >= popup_refresh_ns {
             last_popup = now
             if app.popup == 2 {
                 refresh_wifi(mut app)

@@ -1047,4 +1047,5 @@ pub fn refresh_all_on_start(mut app: App) needs { Wayland, std.sys.Fs, std.sys.P
     refresh_system(mut app)
     refresh_system(mut app)
     refresh_wifi(mut app)
+    spawn("nmcli device wifi rescan >/dev/null 2>&1")
 }
