@@ -6,7 +6,7 @@ Lightweight Wayland layer-shell bar for niri, written in [Blood](https://github.
 
 Requirements:
 
-- [Blood](https://github.com/anomalyco/blood) 0.0.23 (`export PATH="$HOME/.blood/bin:$PATH"`)
+- [Blood](https://github.com/anomalyco/blood) 0.0.25 (`export PATH="$HOME/.blood/bin:$PATH"`)
 - Clang and dev packages: `wayland-client`, `cairo`, `pangocairo`, `pango`, `glib-2.0`, `gobject-2.0`, `harfbuzz`, `dbus-1`, `libpulse`, `libudev`
 - niri 26.04 or another compositor with `zwlr_layer_shell_v1`
 - CLI tools: `wpctl`, `nmcli`, `brightnessctl`, `curl`, `niri`
