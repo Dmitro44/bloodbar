@@ -79,6 +79,7 @@ pub struct Config {
     pub gap: i32
     pub drawer_ms: i32
     pub popup_ms: i32
+    pub popup_open_delay_ms: i32
     pub volume_click: str
     pub system_click: str
 
@@ -129,6 +130,7 @@ pub fn Config.default() -> Config {
         gap: 6
         drawer_ms: 350
         popup_ms: 220
+        popup_open_delay_ms: 150
         volume_click: "pavucontrol"
         system_click: "alacritty -e btop"
         left
@@ -369,6 +371,10 @@ pub fn parse_config(text: str) -> Option<Config> {
         gap: int_or(popup, "gap", int_or(style, "popup_gap", base.gap))
         drawer_ms: int_or(style, "drawer_duration_ms", base.drawer_ms)
         popup_ms: int_or(popup, "duration_ms", int_or(style, "popup_duration_ms", base.popup_ms))
+        popup_open_delay_ms: {
+            let v = int_or(popup, "open_delay_ms", base.popup_open_delay_ms)
+            if v < 0 { 0 } else if v > 5000 { 5000 } else { v }
+        }
         volume_click: str_or(actions, "volume_click", "pavucontrol")
         system_click: str_or(actions, "system_click", "alacritty -e btop")
         left: list_or(modules, "left", base.left)

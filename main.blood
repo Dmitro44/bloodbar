@@ -157,6 +157,15 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             close_popup(mut app)
             dirty = true
         }
+        if app.hover_open_at != 0 && now >= app.hover_open_at {
+            let hk = app.hover_open_kind
+            let hx = app.hover_open_x
+            let hy = app.hover_open_y
+            let ho = app.hover_open_owner.clone()
+            app.hover_open_at = 0
+            open_popup(mut app, hk, hx, hy, true, ho)
+            dirty = true
+        }
         if app.audio_refresh_at != 0 && now >= app.audio_refresh_at {
             app.audio_refresh_at = 0
             refresh_audio(mut app)
@@ -234,9 +243,11 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             } else {
                 0
             }
-        } else if app.popup_close_at != 0 || app.audio_refresh_at != 0 {
+        } else if app.popup_close_at != 0 || app.audio_refresh_at != 0 || app.hover_open_at != 0 {
             let now2 = std.sys.Clock.now()
-            let target: u64 = if app.popup_close_at != 0 && (app.audio_refresh_at == 0 || app.popup_close_at < app.audio_refresh_at) { app.popup_close_at } else { app.audio_refresh_at }
+            let target: u64 = app.popup_close_at
+            if app.audio_refresh_at != 0 && (target == 0 || app.audio_refresh_at < target) { target = app.audio_refresh_at }
+            if app.hover_open_at != 0 && (target == 0 || app.hover_open_at < target) { target = app.hover_open_at }
             if target > now2 {
                 let rem = (target - now2) / 1_000_000
                 if rem < 1 { 1 } else if rem > 150 { 150 } else { rem.to_i32() }

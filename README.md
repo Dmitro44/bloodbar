@@ -27,7 +27,7 @@ Config lookup: `$BLOODBAR_CONFIG`, then `$XDG_CONFIG_HOME/bloodbar/config.toml` 
 
 - `[bar]`: `position` (`left`/`right`/`top`/`bottom`), `size`, `margin_top/left/right/bottom`, `exclusive`, `layer` (`background`/`bottom`/`top`/`overlay`).
 - `[style]`: colors (`background`, `foreground`, `accent`, `muted`, `error`), `font`, `popup_font`, `font_size`, `clock_size`, `clock_line_gap`, `padding` (cell padding fallback, default `5`, set `0` to remove), `drawer_duration_ms`.
-- `[popup]`: global popup settings: `background`, `foreground`, `border`, `width`, `gap`, `duration_ms` (`0` disables animation), `scroll_step` (rows per wheel notch for scrollable lists, default `1`, clamped `0..16`, `0` disables scrolling). Legacy `[style] popup_*` keys still work as fallback.
+- `[popup]`: global popup settings: `background`, `foreground`, `border`, `width`, `gap`, `duration_ms` (`0` disables animation), `scroll_step` (rows per wheel notch for scrollable lists, default `1`, clamped `0..16`, `0` disables scrolling), `open_delay_ms` (hover delay before a popup opens, default `150`, clamped `0..5000`, `0` opens immediately). Legacy `[style] popup_*` keys still work as fallback.
 - `[modules]`: `left`, `center`, `right` lists. For vertical bars `left` is the top group, `center` the middle, `right` the bottom. For horizontal bars they are left/center/right.
 - `[module]` overrides for any module: `size`, `gap`, `line_gap`, `padding`, `color`. Dotted names work as `[volume.sink]` or `["volume.sink"]`.
 - Module actions: `click` (`[volume.sink]`, `[volume.source]`, `[system-icon]`, `[system-expander]`, empty string disables), `scroll = true` + `scroll_step` in percent for `volume.sink`, `volume.source`, `backlight`, and `popup = false` to disable a module popup.

@@ -227,6 +227,7 @@ border = "#00ff00"
 width = 360
 gap = 8
 duration_ms = 150
+open_delay_ms = 250
 """) ?? Config.default()
     assert cfg.popup_bg == 0xcc112233
     assert cfg.popup_fg == 0xffff0000
@@ -234,6 +235,7 @@ duration_ms = 150
     assert cfg.popup_width == 360
     assert cfg.gap == 8
     assert cfg.popup_ms == 150
+    assert cfg.popup_open_delay_ms == 250
     let cfg2 = parse_config("""
 [style]
 popup_background = "#223344cc"
@@ -256,6 +258,11 @@ popup_width = 400
 width = 280
 """) ?? Config.default()
     assert cfg3.popup_width == 280
+    assert cfg3.popup_open_delay_ms == 150
+    let cfg4 = parse_config("[popup]\nopen_delay_ms = 99999\n") ?? Config.default()
+    assert cfg4.popup_open_delay_ms == 5000
+    let cfg5 = parse_config("[popup]\nopen_delay_ms = -10\n") ?? Config.default()
+    assert cfg5.popup_open_delay_ms == 0
 }
 
 test "popup scroll_step is configurable globally and per popup" {

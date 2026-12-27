@@ -1387,6 +1387,7 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
         app.hover_popup = false
     }
     app.popup_owner = owner.clone()
+    app.hover_open_at = 0
     app.popup_scroll_acc = 0
     if kind == 1 {
         refresh_audio(mut app)
@@ -1521,6 +1522,9 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
     }
     if surf == 0 {
         // Bar events
+        if kind == 1 || kind == 2 || kind == 4 {
+            app.hover_open_at = 0
+        }
         if kind == 7 {
             app.hover_id = id
             let keep_id: i32 = if id == 30 || id == 32 { 30 } else if id == 31 || (id >= 400 && id < 420) { 31 } else { 0 }
@@ -1537,21 +1541,35 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             let pname = popup_module(id)
             if kp != 0 && popup_enabled(app.cfg, pname) {
                 if app.popup == kp {
+                    app.hover_open_at = 0
                     app.popup_close_at = 0
                     app.popup_target = 1000
                     app.hover_popup = true
                 } else {
                     let px = if kp == 1 { (app.sink_cx + app.src_cx) / 2 } else { e.x }
                     let py = if kp == 1 { (app.sink_cy + app.src_cy) / 2 } else { e.y }
-                    open_popup(mut app, kp, px, py, true, pname.clone())
+                    let delay = app.cfg.popup_open_delay_ms
+                    if delay <= 0 {
+                        open_popup(mut app, kp, px, py, true, pname.clone())
+                    } else {
+                        app.hover_open_at = std.sys.Clock.now() + delay.to_u64() * 1_000_000u64
+                        app.hover_open_kind = kp
+                        app.hover_open_x = px
+                        app.hover_open_y = py
+                        app.hover_open_owner = pname.clone()
+                    }
                 }
-            } else if app.popup != 0 && app.hover_popup {
-                close_popup(mut app)
+            } else {
+                app.hover_open_at = 0
+                if app.popup != 0 && app.hover_popup {
+                    close_popup(mut app)
+                }
             }
             return
         }
         if kind == 8 {
             app.hover_id = 0
+            app.hover_open_at = 0
             app.drawer_target = 0
             if app.popup != 0 {
                 app.popup_close_at = std.sys.Clock.now() + 150_000_000

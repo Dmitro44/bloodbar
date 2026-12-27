@@ -50,6 +50,11 @@ pub struct App {
     pub popup_p: u64
     pub popup_target: u64
     pub popup_close_at: u64
+    pub hover_open_at: u64
+    pub hover_open_kind: i32
+    pub hover_open_x: i32
+    pub hover_open_y: i32
+    pub hover_open_owner: str
     pub audio_refresh_at: u64
     pub audio_ignore_until: u64
     pub tray_menu_rows: i32
@@ -158,6 +163,11 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         popup_p: 0
         popup_target: 0
         popup_close_at: 0
+        hover_open_at: 0
+        hover_open_kind: 0
+        hover_open_x: 0
+        hover_open_y: 0
+        hover_open_owner: ""
         audio_refresh_at: 0
         audio_ignore_until: 0
         tray_menu_rows: 0
