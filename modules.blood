@@ -54,6 +54,7 @@ pub struct App {
     pub audio_ignore_until: u64
     pub tray_menu_rows: i32
     pub popup_hover_id: i32
+    pub popup_scroll_acc: i32
     pub notif_scroll: i32
     pub wifi_scroll: i32
     pub hover_id: i32
@@ -161,6 +162,7 @@ pub fn App.new(move cfg: Config, move cfg_text: str) -> App {
         audio_ignore_until: 0
         tray_menu_rows: 0
         popup_hover_id: 0
+        popup_scroll_acc: 0
         notif_scroll: 0
         wifi_scroll: 0
         hover_id: 0

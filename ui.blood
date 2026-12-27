@@ -893,6 +893,15 @@ fn scroll_step(cfg: Config, name: str) -> i32 {
     if v < 1 { 1 } else if v > 100 { 100 } else { v }
 }
 
+fn popup_scroll_acc_step(acc0: i32, delta: i32, unit: i32) -> (i32, i32) {
+    if delta == 0 || unit <= 0 { return (acc0, 0) }
+    let acc = acc0
+    if acc != 0 && ((acc > 0) != (delta > 0)) { acc = 0 }
+    acc += delta
+    let rows = acc / unit
+    (acc - rows * unit, rows)
+}
+
 fn popup_module(id: i32) -> str {
     if id == 11 { "network" } else if id == 17 { "volume.sink" } else if id == 18 { "volume.source" } else if id == 21 { "notifications" } else if id == 16 { "backlight" } else if id == 22 { "date" } else if id == 23 { "weather" } else if id == 24 { "media" } else { "" }
 }
@@ -1378,6 +1387,7 @@ pub fn open_popup(mut app: App, kind: i32, click_x: i32, click_y: i32, by_hover:
         app.hover_popup = false
     }
     app.popup_owner = owner.clone()
+    app.popup_scroll_acc = 0
     if kind == 1 {
         refresh_audio(mut app)
     } else if kind == 2 {
@@ -1726,32 +1736,28 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
             return
         }
         if kind == 4 {
-            if app.popup == 2 {
-                let total = app.wifi.len().to_i32()
-                let rows = popup_rows_for(app.cfg, app.popup_owner, 9)
-                let max_scroll = if total > rows { total - rows } else { 0 }
+            if app.popup == 2 || app.popup == 3 {
                 let step = popup_scroll_step_for(app.cfg, app.popup_owner)
-                if step > 0 {
-                    if e.value > 0 {
-                        let n = app.wifi_scroll + step
-                        app.wifi_scroll = if n > max_scroll { max_scroll } else { n }
-                    } else {
-                        let n = app.wifi_scroll - step
-                        app.wifi_scroll = if n < 0 { 0 } else { n }
-                    }
+                if step <= 0 {
+                    app.popup_scroll_acc = 0
+                    return
                 }
-            } else if app.popup == 3 {
-                let total = app.notifs.len().to_i32()
-                let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
-                let max_scroll = if total > rows { total - rows } else { 0 }
-                let step = popup_scroll_step_for(app.cfg, app.popup_owner)
-                if step > 0 {
-                    if e.value > 0 {
-                        let n = app.notif_scroll + step
-                        app.notif_scroll = if n > max_scroll { max_scroll } else { n }
+                let (rem, notches) = popup_scroll_acc_step(app.popup_scroll_acc, e.value, 150)
+                app.popup_scroll_acc = rem
+                if notches != 0 {
+                    let delta = notches * step
+                    if app.popup == 2 {
+                        let total = app.wifi.len().to_i32()
+                        let rows = popup_rows_for(app.cfg, app.popup_owner, 9)
+                        let max_scroll = if total > rows { total - rows } else { 0 }
+                        let n = app.wifi_scroll + delta
+                        app.wifi_scroll = if n < 0 { 0 } else if n > max_scroll { max_scroll } else { n }
                     } else {
-                        let n = app.notif_scroll - step
-                        app.notif_scroll = if n < 0 { 0 } else { n }
+                        let total = app.notifs.len().to_i32()
+                        let rows = popup_rows_for(app.cfg, app.popup_owner, 6)
+                        let max_scroll = if total > rows { total - rows } else { 0 }
+                        let n = app.notif_scroll + delta
+                        app.notif_scroll = if n < 0 { 0 } else if n > max_scroll { max_scroll } else { n }
                     }
                 }
             }

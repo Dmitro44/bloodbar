@@ -147,3 +147,14 @@ test "media scroll threshold scales with scroll_step" {
     let cfg2 = parse_config("") ?? Config.default()
     assert media_scroll_threshold(cfg2) == 750
 }
+
+test "popup scroll accumulator converts wheel delta to notch steps" {
+    let (a1, n1) = popup_scroll_acc_step(0, 50, 150)
+    assert a1 == 50 && n1 == 0
+    let (a2, n2) = popup_scroll_acc_step(a1, 100, 150)
+    assert a2 == 0 && n2 == 1
+    let (a3, n3) = popup_scroll_acc_step(a2, -300, 150)
+    assert a3 == 0 && n3 == -2
+    let (a4, n4) = popup_scroll_acc_step(100, -20, 150)
+    assert a4 == -20 && n4 == 0
+}
