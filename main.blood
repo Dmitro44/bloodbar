@@ -270,7 +270,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                 app.popup_w = e.x
                 app.popup_h = e.y
                 dirty = true
-            } else if e.kind == 10 {
+            } else if e.kind == 10 || e.kind == 19 {
                 dirty = true
             } else if e.kind == 17 {
                 if reload_config(mut app, path) { dirty = true }

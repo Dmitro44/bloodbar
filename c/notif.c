@@ -13,6 +13,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <cairo/cairo.h>
+#include <pthread.h>
+#include <errno.h>
 
 #define NOTIF_IFACE "org.freedesktop.Notifications"
 #define NOTIF_PATH "/org/freedesktop/Notifications"
@@ -43,6 +45,15 @@ struct pending_call {
 static DBusConnection *g_conn;
 static DBusConnection *g_ctrl;
 static int g_fd = -1;
+static int g_icon_evt[2] = { -1, -1 };
+
+static void icon_events_init(void) {
+    if (g_icon_evt[0] >= 0) return;
+    if (pipe2(g_icon_evt, O_NONBLOCK | O_CLOEXEC) != 0) {
+        g_icon_evt[0] = -1;
+        g_icon_evt[1] = -1;
+    }
+}
 static int g_active;  // bloodbar owns org.freedesktop.Notifications
 static int g_monitor; // session-bus monitor for an external daemon
 static int g_changed;
@@ -640,6 +651,7 @@ static DBusHandlerResult monitor_filter(DBusConnection *conn, DBusMessage *msg, 
 }
 
 int bb_notif_init(void) {
+    icon_events_init();
     if (g_active || g_monitor) return 1;
     DBusError err;
     dbus_error_init(&err);
@@ -742,8 +754,12 @@ int bb_notif_take_changed(void) {
     return c;
 }
 
+static cairo_surface_t *entry_icon_surface(const struct notif_entry *e);
+
 void bb_notif_refresh(void) {
-    // Monitor mode receives notifications live; built-in mode stores them directly.
+    for (int i = 0; i < g_n; i++) {
+        if (!g_items[i].hidden) (void)entry_icon_surface(&g_items[i]);
+    }
 }
 
 static struct notif_entry *entry_by_visible(int vis) {
@@ -802,24 +818,84 @@ struct notif_icon_cache {
 #define MAX_NOTIF_ICONS 32
 static struct notif_icon_cache g_icon_cache[MAX_NOTIF_ICONS];
 static int g_icon_cache_n;
+static pthread_mutex_t g_icon_mu = PTHREAD_MUTEX_INITIALIZER;
+
+struct notif_icon_job {
+    char icon[256];
+    char app[128];
+    char key[420];
+};
+
+static void *notif_icon_worker(void *arg) {
+    struct notif_icon_job *job = arg;
+    cairo_surface_t *surf = bb_icon_load(job->icon, job->app, 64);
+    int placed = 0;
+    pthread_mutex_lock(&g_icon_mu);
+    for (int i = 0; i < g_icon_cache_n; i++) {
+        if (!strcmp(g_icon_cache[i].key, job->key)) {
+            if (g_icon_cache[i].surf && g_icon_cache[i].surf != surf)
+                cairo_surface_destroy(g_icon_cache[i].surf);
+            g_icon_cache[i].surf = surf;
+            placed = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_icon_mu);
+    if (!placed && surf) cairo_surface_destroy(surf);
+    if (placed && g_icon_evt[1] >= 0) {
+        char b = 1;
+        ssize_t r = write(g_icon_evt[1], &b, 1);
+        (void)r;
+    }
+    free(job);
+    return NULL;
+}
 
 static cairo_surface_t *entry_icon_surface(const struct notif_entry *e) {
+    if (!e->icon[0] && !e->app[0]) return NULL;
     char key[420];
     snprintf(key, sizeof(key), "%s|%s", e->icon, e->app);
+    pthread_mutex_lock(&g_icon_mu);
     for (int i = 0; i < g_icon_cache_n; i++) {
-        if (!strcmp(g_icon_cache[i].key, key)) return g_icon_cache[i].surf;
+        if (!strcmp(g_icon_cache[i].key, key)) {
+            cairo_surface_t *s = g_icon_cache[i].surf;
+            pthread_mutex_unlock(&g_icon_mu);
+            return s;
+        }
     }
     if (g_icon_cache_n >= MAX_NOTIF_ICONS) {
         for (int i = 0; i < g_icon_cache_n; i++)
             if (g_icon_cache[i].surf) cairo_surface_destroy(g_icon_cache[i].surf);
         g_icon_cache_n = 0;
     }
-    cairo_surface_t *s = bb_icon_load(e->icon, e->app, 64);
     struct notif_icon_cache *c = &g_icon_cache[g_icon_cache_n++];
     snprintf(c->key, sizeof(c->key), "%s", key);
-    c->surf = s;
-    return s;
+    c->surf = NULL;
+    struct notif_icon_job *job = calloc(1, sizeof(*job));
+    if (job) {
+        snprintf(job->icon, sizeof(job->icon), "%s", e->icon);
+        snprintf(job->app, sizeof(job->app), "%s", e->app);
+        snprintf(job->key, sizeof(job->key), "%s", key);
+    }
+    pthread_mutex_unlock(&g_icon_mu);
+    if (!job) return NULL;
+    pthread_t th;
+    if (pthread_create(&th, NULL, notif_icon_worker, job) != 0) {
+        free(job);
+        return NULL;
+    }
+    pthread_detach(th);
+    return NULL;
 }
+
+int bb_notif_icon_fd(void) { return g_icon_evt[0]; }
+
+void bb_notif_icon_dispatch(void) {
+    if (g_icon_evt[0] < 0) return;
+    char buf[64];
+    while (read(g_icon_evt[0], buf, sizeof(buf)) > 0) {}
+}
+
 
 int bb_notif_icon(int i, int x, int y, int size, void *cr_ptr) {
     struct notif_entry *e = entry_by_visible(i);

@@ -165,6 +165,8 @@ static long long mono_ms(void) {
 int bb_notif_init(void);
 int bb_notif_icon(int i, int x, int y, int size, void *cr);
 int bb_notif_fd(void);
+int bb_notif_icon_fd(void);
+void bb_notif_icon_dispatch(void);
 void bb_notif_dispatch(void);
 int bb_notif_take_changed(void);
 
@@ -880,7 +882,7 @@ int bb_wait(int timeout_ms) {
     }
     wl_display_flush(S.dpy);
     struct pollfd pfds[9];
-    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1, idx_notif = -1, idx_cfg = -1, idx_media = -1;
+    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1, idx_notif = -1, idx_cfg = -1, idx_media = -1, idx_icon = -1;
     int nfds = 0;
     pfds[nfds].fd = wl_display_get_fd(S.dpy);
     pfds[nfds].events = POLLIN;
@@ -919,6 +921,14 @@ int bb_wait(int timeout_ms) {
     if (nfd >= 0) {
         idx_notif = nfds;
         pfds[nfds].fd = nfd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
+    }
+    int ifd = bb_notif_icon_fd();
+    if (ifd >= 0) {
+        idx_icon = nfds;
+        pfds[nfds].fd = ifd;
         pfds[nfds].events = POLLIN;
         pfds[nfds].revents = 0;
         nfds++;
@@ -965,6 +975,10 @@ int bb_wait(int timeout_ms) {
     }
     if (idx_notif >= 0 && (pfds[idx_notif].revents & (POLLIN | POLLERR | POLLHUP))) {
         bb_notif_dispatch();
+    }
+    if (idx_icon >= 0 && (pfds[idx_icon].revents & POLLIN)) {
+        bb_notif_icon_dispatch();
+        emit(19, 0, 0, 0, 0, 0);
     }
     if (idx_cfg >= 0 && (pfds[idx_cfg].revents & (POLLIN | POLLERR | POLLHUP))) {
         char ibuf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));

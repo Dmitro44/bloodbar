@@ -14,6 +14,8 @@
 #include <stdint.h>
 #include <fcntl.h>
 #include <sys/wait.h>
+#include <pthread.h>
+#include <spawn.h>
 
 #define MAX_TRAY 16
 
@@ -178,17 +180,22 @@ struct icon_cache_entry {
 };
 static struct icon_cache_entry g_icon_cache[ICON_CACHE_SIZE];
 static int g_icon_cache_n;
+static pthread_mutex_t g_icon_cache_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static int find_icon_file(const char *name, const char *extra_dir, char *out, size_t cap) {
     if (!name || !*name) return 0;
     const char *extra = extra_dir ? extra_dir : "";
+    pthread_mutex_lock(&g_icon_cache_mu);
     for (int i = 0; i < g_icon_cache_n; i++) {
         struct icon_cache_entry *e = &g_icon_cache[i];
         if (!strcmp(e->name, name) && !strcmp(e->extra, extra)) {
-            if (e->found && out && cap > 0) snprintf(out, cap, "%s", e->path);
-            return e->found;
+            int found = e->found;
+            if (found && out && cap > 0) snprintf(out, cap, "%s", e->path);
+            pthread_mutex_unlock(&g_icon_cache_mu);
+            return found;
         }
     }
+    pthread_mutex_unlock(&g_icon_cache_mu);
     int found = 0;
     char found_path[PATH_MAX];
     found_path[0] = '\0';
@@ -197,6 +204,16 @@ static int find_icon_file(const char *name, const char *extra_dir, char *out, si
         if (find_icon_ext(name, extra_dir, ext, found_path, sizeof(found_path))) { found = 1; break; }
     }
     if (found && out && cap > 0) snprintf(out, cap, "%s", found_path);
+    pthread_mutex_lock(&g_icon_cache_mu);
+    for (int i = 0; i < g_icon_cache_n; i++) {
+        struct icon_cache_entry *e = &g_icon_cache[i];
+        if (!strcmp(e->name, name) && !strcmp(e->extra, extra)) {
+            found = e->found;
+            if (found && out && cap > 0) snprintf(out, cap, "%s", e->path);
+            pthread_mutex_unlock(&g_icon_cache_mu);
+            return found;
+        }
+    }
     if (g_icon_cache_n < ICON_CACHE_SIZE) {
         struct icon_cache_entry *e = &g_icon_cache[g_icon_cache_n++];
         e->used = 1;
@@ -205,6 +222,7 @@ static int find_icon_file(const char *name, const char *extra_dir, char *out, si
         e->found = found;
         if (found) snprintf(e->path, sizeof(e->path), "%s", found_path);
     }
+    pthread_mutex_unlock(&g_icon_cache_mu);
     return found;
 }
 
@@ -215,14 +233,15 @@ static cairo_surface_t *load_svg_icon(const char *path, int size) {
     close(fd);
     char dim[16];
     snprintf(dim, sizeof(dim), "%d", size);
-    pid_t pid = fork();
-    if (pid == 0) {
-        int devnull = open("/dev/null", O_RDWR);
-        if (devnull >= 0) { dup2(devnull, 0); dup2(devnull, 2); if (devnull > 2) close(devnull); }
-        execlp("rsvg-convert", "rsvg-convert", "-w", dim, "-h", dim, "-o", tmpl, path, (char *)NULL);
-        _exit(127);
-    }
-    if (pid < 0) { unlink(tmpl); return NULL; }
+    posix_spawn_file_actions_t fa;
+    if (posix_spawn_file_actions_init(&fa) != 0) { unlink(tmpl); return NULL; }
+    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDWR, 0);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_RDWR, 0);
+    char *argv[] = { "rsvg-convert", "-w", dim, "-h", dim, "-o", tmpl, path, NULL };
+    pid_t pid = -1;
+    int rc = posix_spawnp(&pid, "rsvg-convert", &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    if (rc != 0) { unlink(tmpl); return NULL; }
     int st = 0;
     if (waitpid(pid, &st, 0) < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
         unlink(tmpl);
