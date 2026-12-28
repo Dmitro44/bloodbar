@@ -86,6 +86,8 @@ pub struct Config {
     pub left: Vec<str>
     pub center: Vec<str>
     pub right: Vec<str>
+    pub center_before: Vec<str>
+    pub center_after: Vec<str>
     pub mod_styles: Map<str, ModuleStyle>
     pub popup_styles: Map<str, PopupStyle>
     pub mod_clicks: Map<str, str>
@@ -101,6 +103,8 @@ pub fn Config.default() -> Config {
     let left: Vec<str> = ["workspaces"]
     let center: Vec<str> = ["clock", "date"]
     let right: Vec<str> = ["network", "system", "backlight", "volume.sink", "volume.source", "battery", "language", "notifications"]
+    let center_before: Vec<str> = []
+    let center_after: Vec<str> = []
     Config {
         pos: 0
         size: 38
@@ -136,6 +140,8 @@ pub fn Config.default() -> Config {
         left
         center
         right
+        center_before
+        center_after
         mod_styles: Map.new()
         popup_styles: Map.new()
         mod_clicks: Map.new()
@@ -380,6 +386,8 @@ pub fn parse_config(text: str) -> Option<Config> {
         left: list_or(modules, "left", base.left)
         center: list_or(modules, "center", base.center)
         right: list_or(modules, "right", base.right)
+        center_before: list_or(modules, "center_before", base.center_before)
+        center_after: list_or(modules, "center_after", base.center_after)
         mod_styles: styles
         popup_styles: popup_styles
         mod_clicks: clicks

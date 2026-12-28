@@ -25,6 +25,8 @@ font_size = 15
 [modules]
 left = ["clock"]
 center = []
+center_before = ["weather", "notifications"]
+center_after = ["battery"]
 right = ["network", "volume.sink"]
 """
     let cfg = parse_config(text) ?? Config.default()
@@ -42,6 +44,10 @@ right = ["network", "volume.sink"]
     assert cfg.center.len() == 0
     assert cfg.right.len() == 2
     assert cfg.right[1] == "volume.sink"
+    assert cfg.center_before.len() == 2
+    assert cfg.center_before[0] == "weather"
+    assert cfg.center_after.len() == 1
+    assert cfg.center_after[0] == "battery"
 }
 
 test "parse_config defaults on missing sections and rejects bad TOML" {
@@ -54,6 +60,8 @@ test "parse_config defaults on missing sections and rejects bad TOML" {
     assert cfg_no_pad.padding == 0
     assert cfg.popup_font == "sans-serif"
     assert cfg.right.len() == 8
+    assert cfg.center_before.len() == 0
+    assert cfg.center_after.len() == 0
     assert parse_config("not = [valid").is_none()
 }
 

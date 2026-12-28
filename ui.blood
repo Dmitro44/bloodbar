@@ -740,24 +740,30 @@ pub fn draw_bar(mut app: App) needs { Wayland } {
         let rh = group_v_height(app, cfg.right)
         let ry = bh - 4 - rh
         let ch = group_v_height(app, cfg.center)
+        let cbh = group_v_height(app, cfg.center_before)
         let mut_cy = (bh - ch) / 2
         if mut_cy + ch > ry - 4 { mut_cy = ry - 4 - ch }
         let top_end = 4 + lh_top
         if mut_cy < top_end + 4 { mut_cy = top_end + 4 }
         let _ = draw_group_v(mut app, cfg.left, 4, bw)
+        let _ = draw_group_v(mut app, cfg.center_before, mut_cy - cbh, bw)
         let _ = draw_group_v(mut app, cfg.center, mut_cy, bw)
+        let _ = draw_group_v(mut app, cfg.center_after, mut_cy + ch, bw)
         let _ = draw_group_v(mut app, cfg.right, ry, bw)
     } else {
         let lw = group_h_width(app, cfg.left)
         let rw = group_h_width(app, cfg.right)
         let rx = bw - 4 - rw
         let cw = group_h_width(app, cfg.center)
+        let cbw = group_h_width(app, cfg.center_before)
         let mut_cx = (bw - cw) / 2
         if mut_cx + cw > rx - 4 { mut_cx = rx - 4 - cw }
         let left_end = 4 + lw
         if mut_cx < left_end + 4 { mut_cx = left_end + 4 }
         let _ = draw_group_h(mut app, cfg.left, 4, bh)
+        let _ = draw_group_h(mut app, cfg.center_before, mut_cx - cbw, bh)
         let _ = draw_group_h(mut app, cfg.center, mut_cx, bh)
+        let _ = draw_group_h(mut app, cfg.center_after, mut_cx + cw, bh)
         let _ = draw_group_h(mut app, cfg.right, rx, bh)
     }
     Wayland.bb_end()
