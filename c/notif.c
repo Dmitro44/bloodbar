@@ -131,7 +131,12 @@ static void clean_text(char *dst, size_t cap, const char *src) {
     if (o > 0 && ((unsigned char)dst[o - 1] & 0xC0) == 0x80) {
         size_t k = o - 1;
         while (k > 0 && ((unsigned char)dst[k] & 0xC0) == 0x80) k--;
-        if (((unsigned char)dst[k] & 0xC0) == 0xC0) o = k;
+        unsigned char lead = (unsigned char)dst[k];
+        size_t need = 1;
+        if ((lead & 0xE0) == 0xC0) need = 2;
+        else if ((lead & 0xF0) == 0xE0) need = 3;
+        else if ((lead & 0xF8) == 0xF0) need = 4;
+        if (o - k < need) o = k;
     }
     dst[o] = '\0';
 }
