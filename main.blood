@@ -87,7 +87,6 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
     draw_bar(mut app)
     refresh_all_on_start(mut app)
     let cfg_watch = watch_config(path)
-    let frame_interval = frame_ns()
 
     let t0 = std.sys.Clock.now()
     let last_anim_tick = t0
@@ -107,6 +106,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
 
     loop {
         let now = std.sys.Clock.now()
+        let frame_interval = frame_ns()
         let drawer_anim = app.drawer_p != app.drawer_target
         let popup_anim = app.popup != 0 && app.popup_p != app.popup_target
         let animating = drawer_anim || popup_anim
@@ -117,7 +117,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                 next_frame_ns = now
                 last_anim_tick = now
             }
-            if now >= next_frame_ns {
+            if frame_ready() || now >= next_frame_ns {
                 let raw_dt = now - last_anim_tick
                 let dt_ns = if raw_dt > 50_000_000 { 50_000_000 } else { raw_dt }
                 last_anim_tick = now
