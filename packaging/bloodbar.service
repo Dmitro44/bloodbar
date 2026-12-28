@@ -1,0 +1,13 @@
+[Unit]
+Description=Lightweight Wayland layer-shell bar for niri
+Documentation=https://github.com/Dmitro44/bloodbar
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/bloodbar
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target

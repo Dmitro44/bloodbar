@@ -67,6 +67,7 @@ Vertical bars render two-line metric cells (value above icon), horizontal bars r
 - `c/bar.c`: Wayland layer-shell, SHM, Cairo/Pango, pointer events
 - `c/tray.c`: StatusNotifierWatcher/Host, SNI icons, DBusMenu
 - `c/notif.c`: built-in notification daemon and session-bus monitor
+- `packaging/bloodbar.service`: example systemd user unit for `~/.local/bin/bloodbar`
 
 ## Known limitations
 
@@ -76,4 +77,4 @@ Vertical bars render two-line metric cells (value above icon), horizontal bars r
 - Tray menus support DBusMenu/Back, no arbitrary `exec` modules.
 - Multi-monitor positioning uses one logical screen size, fractional scaling is untested.
 - No rounded corners/shadows by design, styles live in TOML only.
-- No autostart is installed, launch `bloodbar` from niri or a systemd user unit.
+- No installer or autostart is enabled automatically. Install the binary to `~/.local/bin/bloodbar`, copy `packaging/bloodbar.service` to `~/.config/systemd/user/bloodbar.service` and enable it manually.
