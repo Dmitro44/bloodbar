@@ -22,10 +22,20 @@ pub struct PopupStyle {
     pub bg: u32
     pub fg: u32
     pub border: u32
+    pub click_only: i32
 }
 
 pub fn PopupStyle.default() -> PopupStyle {
-    PopupStyle { width: 0, height: 0, rows: 0, scroll_step: -9999, bg: 0, fg: 0, border: 0 }
+    PopupStyle { width: 0, height: 0, rows: 0, scroll_step: -9999, bg: 0, fg: 0, border: 0, click_only: -1 }
+}
+
+pub fn popup_click_only_for(cfg: Config, name: str) -> bool {
+    match cfg.popup_styles.lookup_str(name) {
+        .Some(st) => {
+            if st.click_only == 1 { true } else if st.click_only == 0 { false } else { cfg.popup_click_only }
+        }
+        .None => cfg.popup_click_only
+    }
 }
 
 pub fn popup_scroll_step_for(cfg: Config, name: str) -> i32 {
@@ -343,6 +353,10 @@ pub fn parse_config(text: str) -> Option<Config> {
                 bg: parse_color(str_or(pt, "background", ""), 0)
                 fg: parse_color(str_or(pt, "foreground", ""), 0)
                 border: parse_color(str_or(pt, "border", ""), 0)
+                click_only: match pt.get_bool("click_only") {
+                    .Some(b) => if b { 1 } else { 0 }
+                    .None => -1
+                }
             }
             popup_styles.insert(name.clone(), ps)
         }

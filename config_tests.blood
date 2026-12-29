@@ -280,6 +280,31 @@ test "popup click_only defaults false and parses true" {
     assert cfg2.popup_click_only
 }
 
+test "per-popup click_only overrides global with tri-state fallback" {
+    let cfg = parse_config("""
+[popup]
+click_only = true
+[network.popup]
+click_only = false
+[notifications.popup]
+width = 340
+""") ?? Config.default()
+    assert cfg.popup_click_only
+    assert !popup_click_only_for(cfg, "network")
+    assert popup_click_only_for(cfg, "notifications")
+    assert popup_click_only_for(cfg, "missing")
+    let cfg2 = parse_config("""
+[popup]
+click_only = false
+[weather.popup]
+click_only = true
+""") ?? Config.default()
+    assert !cfg2.popup_click_only
+    assert popup_click_only_for(cfg2, "weather")
+    assert !popup_click_only_for(cfg2, "network")
+    assert !popup_click_only_for(cfg2, "missing")
+}
+
 test "popup scroll_step is configurable globally and per popup" {
     let cfg = parse_config("""
 [popup]

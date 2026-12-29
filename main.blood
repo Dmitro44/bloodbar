@@ -167,7 +167,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             let hy = app.hover_open_y
             let ho = app.hover_open_owner.clone()
             app.hover_open_at = 0
-            if !app.cfg.popup_click_only {
+            if !popup_click_only_for(app.cfg, ho) {
                 open_popup(mut app, hk, hx, hy, true, ho)
             }
             dirty = true
