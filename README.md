@@ -40,7 +40,7 @@ Config lookup: `$BLOODBAR_CONFIG`, then `$XDG_CONFIG_HOME/bloodbar/config.toml` 
 
 | Module | Behavior |
 |---|---|
-| `workspaces` | niri workspaces via IPC (`$NIRI_SOCKET`), click focuses workspace |
+| `workspaces` | niri workspaces via IPC (`$NIRI_SOCKET`), click focuses workspace, workspaces without windows are dimmed |
 | `clock` | Time, vertical `HH`/`MM`, horizontal `HH:MM` |
 | `date` | Date, hover opens month calendar with weekday grid, accent weekends/today, month arrows and height fit to week count, `[date] popup = false` disables |
 | `weather` | Open-Meteo icon + temperature, hover popup with current conditions, feels-like, humidity, wind (m/s), rain chance, pressure, sunrise/sunset and 5-day forecast |

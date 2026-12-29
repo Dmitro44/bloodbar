@@ -5,6 +5,7 @@ pub struct WsInfo {
     pub idx: i32
     pub focused: bool
     pub urgent: bool
+    pub empty: bool
 }
 
 pub struct WifiInfo {
@@ -334,8 +335,12 @@ fn parse_workspaces(resp: str, mut app: App) {
             .Some(_) => true
             .None => false
         }
+        let empty = match find_opt(chunk, "\"active_window_id\":null") {
+            .Some(_) => true
+            .None => false
+        }
         if idx_n > 0 {
-            out.push(WsInfo { idx: idx_n.to_i32(), focused, urgent })
+            out.push(WsInfo { idx: idx_n.to_i32(), focused, urgent, empty })
         }
         pos = obj_end + 1
     }

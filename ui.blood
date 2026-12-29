@@ -454,7 +454,12 @@ fn draw_ws_cell(app: App, ws_idx: u64, x: i32, y: i32, w: i32, h: i32) needs { W
         draw_rect(x, y, w, h, 0x26ffffff)
     }
     let base = mod_color(cfg, "workspaces", cfg.fg)
-    let color = if ws.urgent { cfg.error } else if ws.focused { cfg.accent } else { base }
+    let mut_col = if ws.urgent { cfg.error } else if ws.focused { cfg.accent } else { base }
+    if ws.empty {
+        let alpha = (mut_col >> 24u32) + 1u32
+        mut_col = (mut_col & 0x00ffffffu32) | ((alpha / 2u32) << 24u32)
+    }
+    let color = mut_col
     let label = "${ws.idx}"
     draw_text(x, y, w, h, label, mod_size(cfg, "workspaces", cfg.font_size), color, 1, ws.focused)
     hit(x, y, w, h, 100 + ws.idx)

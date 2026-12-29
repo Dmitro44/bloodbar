@@ -15,7 +15,7 @@ test "parse_volume reads wpctl output" {
 
 test "parse_workspaces extracts sorted indices and flags" {
     let app = App.new(Config.default(), "")
-    let resp = "{\"Ok\":{\"Workspaces\":[{\"id\":6,\"idx\":4,\"is_urgent\":false,\"is_focused\":false},{\"id\":1,\"idx\":1,\"is_urgent\":false,\"is_focused\":true},{\"id\":3,\"idx\":2,\"is_urgent\":true,\"is_focused\":false}]}}"
+    let resp = "{\"Ok\":{\"Workspaces\":[{\"id\":6,\"idx\":4,\"is_urgent\":false,\"is_focused\":false,\"active_window_id\":null},{\"id\":1,\"idx\":1,\"is_urgent\":false,\"is_focused\":true,\"active_window_id\":2},{\"id\":3,\"idx\":2,\"is_urgent\":true,\"is_focused\":false,\"active_window_id\":8}]}}"
     parse_workspaces(resp, mut app)
     assert app.ws.len() == 3
     assert app.ws[0].idx == 1
@@ -23,6 +23,9 @@ test "parse_workspaces extracts sorted indices and flags" {
     assert app.ws[1].idx == 2
     assert app.ws[1].urgent
     assert app.ws[2].idx == 4
+    assert !app.ws[0].empty
+    assert !app.ws[1].empty
+    assert app.ws[2].empty
 }
 
 test "parse_layouts picks the active layout name" {
