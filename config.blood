@@ -80,6 +80,7 @@ pub struct Config {
     pub drawer_ms: i32
     pub popup_ms: i32
     pub popup_open_delay_ms: i32
+    pub popup_click_only: bool
     pub volume_click: str
     pub system_click: str
 
@@ -135,6 +136,7 @@ pub fn Config.default() -> Config {
         drawer_ms: 350
         popup_ms: 220
         popup_open_delay_ms: 150
+        popup_click_only: false
         volume_click: "pavucontrol"
         system_click: "alacritty -e btop"
         left
@@ -381,6 +383,7 @@ pub fn parse_config(text: str) -> Option<Config> {
             let v = int_or(popup, "open_delay_ms", base.popup_open_delay_ms)
             if v < 0 { 0 } else if v > 5000 { 5000 } else { v }
         }
+        popup_click_only: bool_or(popup, "click_only", base.popup_click_only)
         volume_click: str_or(actions, "volume_click", "pavucontrol")
         system_click: str_or(actions, "system_click", "alacritty -e btop")
         left: list_or(modules, "left", base.left)
