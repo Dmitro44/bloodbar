@@ -173,6 +173,9 @@ int bb_notif_take_changed(void);
 static DBusConnection *g_media_conn;
 static int g_media_fd = -1;
 static int g_media_changed;
+static DBusConnection *g_nm_conn;
+static int g_nm_fd = -1;
+static int g_nm_changed;
 
 static DBusHandlerResult media_filter(DBusConnection *conn, DBusMessage *msg, void *user) {
     (void)conn;
@@ -213,6 +216,65 @@ static void media_dispatch(void) {
     dbus_connection_read_write(g_media_conn, 0);
     while (dbus_connection_dispatch(g_media_conn) == DBUS_DISPATCH_DATA_REMAINS) {}
     dbus_connection_flush(g_media_conn);
+}
+
+static DBusHandlerResult nm_filter(DBusConnection *conn, DBusMessage *msg, void *user) {
+    (void)conn;
+    (void)user;
+    if (dbus_message_get_type(msg) != DBUS_MESSAGE_TYPE_SIGNAL) return DBUS_HANDLER_RESULT_HANDLED;
+    const char *path = dbus_message_get_path(msg);
+    if (path && strstr(path, "/AccessPoint/")) return DBUS_HANDLER_RESULT_HANDLED;
+    if (dbus_message_is_signal(msg, "org.freedesktop.DBus.Properties", "PropertiesChanged")) {
+        const char *iface = NULL;
+        if (dbus_message_get_args(msg, NULL, DBUS_TYPE_STRING, &iface, DBUS_TYPE_INVALID) && iface) {
+            if (strcmp(iface, "org.freedesktop.NetworkManager.Device.Wireless") == 0 ||
+                strcmp(iface, "org.freedesktop.NetworkManager.AccessPoint") == 0) {
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
+        }
+    }
+    g_nm_changed = 1;
+    return DBUS_HANDLER_RESULT_HANDLED;
+}
+
+static void nm_init(void) {
+    if (g_nm_conn) return;
+    DBusError err;
+    dbus_error_init(&err);
+    g_nm_conn = dbus_bus_get_private(DBUS_BUS_SYSTEM, &err);
+    if (!g_nm_conn) {
+        dbus_error_free(&err);
+        return;
+    }
+    dbus_connection_set_exit_on_disconnect(g_nm_conn, FALSE);
+    dbus_bus_add_match(g_nm_conn,
+        "type='signal',sender='org.freedesktop.NetworkManager',"
+        "path='/org/freedesktop/NetworkManager'", &err);
+    if (dbus_error_is_set(&err)) dbus_error_free(&err);
+    dbus_bus_add_match(g_nm_conn,
+        "type='signal',sender='org.freedesktop.NetworkManager',"
+        "interface='org.freedesktop.NetworkManager.Device'", &err);
+    if (dbus_error_is_set(&err)) dbus_error_free(&err);
+    dbus_bus_add_match(g_nm_conn,
+        "type='signal',sender='org.freedesktop.NetworkManager',"
+        "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',"
+        "path_namespace='/org/freedesktop/NetworkManager/Devices',"
+        "arg0='org.freedesktop.NetworkManager.Device'", &err);
+    if (dbus_error_is_set(&err)) dbus_error_free(&err);
+    dbus_connection_add_filter(g_nm_conn, nm_filter, NULL, NULL);
+    dbus_connection_flush(g_nm_conn);
+    dbus_connection_get_unix_fd(g_nm_conn, &g_nm_fd);
+    if (g_nm_fd >= 0) {
+        int flags = fcntl(g_nm_fd, F_GETFL, 0);
+        if (flags >= 0) fcntl(g_nm_fd, F_SETFL, flags | O_NONBLOCK);
+    }
+}
+
+static void nm_dispatch(void) {
+    if (!g_nm_conn) return;
+    dbus_connection_read_write(g_nm_conn, 0);
+    while (dbus_connection_dispatch(g_nm_conn) == DBUS_DISPATCH_DATA_REMAINS) {}
+    dbus_connection_flush(g_nm_conn);
 }
 
 int bb_tray_init(void);
@@ -826,6 +888,7 @@ int bb_start(int pos, int size, int mt, int ml, int mr, int mb, int exclusive, i
     udev_watch_init();
     bb_notif_init();
     media_init();
+    nm_init();
     return 1;
 }
 
@@ -881,8 +944,8 @@ int bb_wait(int timeout_ms) {
         if (wl_display_dispatch_pending(S.dpy) < 0) return -1;
     }
     wl_display_flush(S.dpy);
-    struct pollfd pfds[9];
-    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1, idx_notif = -1, idx_cfg = -1, idx_media = -1, idx_icon = -1;
+    struct pollfd pfds[10];
+    int idx_dbus = -1, idx_niri = -1, idx_audio = -1, idx_udev = -1, idx_notif = -1, idx_cfg = -1, idx_media = -1, idx_icon = -1, idx_nm = -1;
     int nfds = 0;
     pfds[nfds].fd = wl_display_get_fd(S.dpy);
     pfds[nfds].events = POLLIN;
@@ -947,6 +1010,13 @@ int bb_wait(int timeout_ms) {
         pfds[nfds].revents = 0;
         nfds++;
     }
+    if (g_nm_fd >= 0) {
+        idx_nm = nfds;
+        pfds[nfds].fd = g_nm_fd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
+    }
     int pr = poll(pfds, (nfds_t)nfds, timeout_ms);
     if (pr > 0 && (pfds[0].revents & POLLIN)) {
         if (wl_display_read_events(S.dpy) < 0) { wl_display_cancel_read(S.dpy); return -1; }
@@ -1000,6 +1070,13 @@ int bb_wait(int timeout_ms) {
     if (g_media_changed) {
         g_media_changed = 0;
         emit(18, 0, 0, 0, 0, 0);
+    }
+    if (idx_nm >= 0 && (pfds[idx_nm].revents & (POLLIN | POLLERR | POLLHUP))) {
+        nm_dispatch();
+    }
+    if (g_nm_changed) {
+        g_nm_changed = 0;
+        emit(20, 0, 0, 0, 0, 0);
     }
     if (bb_notif_take_changed()) emit(16, 0, 0, 0, 0, 0);
     flush_pointer_leave();

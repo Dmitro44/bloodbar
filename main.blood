@@ -181,12 +181,12 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             if refresh_clock(mut app) { dirty = true }
             last_clock = now
         }
-        if now - last_ws >= 2_000_000_000 {
+        if now - last_ws >= 30_000_000_000 {
             refresh_niri(mut app)
             last_ws = now
             dirty = true
         }
-        if !animating && !scrolling && now - last_audio >= 5_000_000_000 {
+        if !animating && !scrolling && now - last_audio >= 60_000_000_000 {
             refresh_audio(mut app)
             last_audio = now
             dirty = true
@@ -196,7 +196,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
             last_sys = now
             dirty = true
         }
-        if !animating && !scrolling && now - last_net >= 5_000_000_000 {
+        if !animating && !scrolling && now - last_net >= 60_000_000_000 {
             refresh_network(mut app)
             last_net = now
             dirty = true
@@ -208,7 +208,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
                 dirty = true
             }
         }
-        if !scrolling && now - last_media >= 10_000_000_000 {
+        if !scrolling && now - last_media >= 60_000_000_000 {
             last_media = now
             if refresh_media(mut app) {
                 if app.popup == 8 { sync_popup_size(mut app) }
@@ -240,7 +240,7 @@ fn run() -> u8 needs { Wayland, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.
         }
 
         let wait_now = std.sys.Clock.now()
-        let wait_ms: i32 = 200
+        let wait_ms: i32 = 500
         if animating {
             let target = if next_frame_ns != 0 { next_frame_ns } else { wait_now }
             let rem = if target > wait_now { (target - wait_now) / 1_000_000 } else { 0 }

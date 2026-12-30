@@ -1607,6 +1607,10 @@ pub fn handle_event(mut app: App, e: Event) needs { Wayland, std.sys.Fs, std.sys
         if app.popup == 8 { sync_popup_size(mut app) }
         return
     }
+    if kind == 20 {
+        refresh_network(mut app)
+        return
+    }
     if surf == 0 {
         // Bar events
         if kind == 1 || kind == 2 || kind == 4 {
